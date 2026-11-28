@@ -32,7 +32,6 @@ export type Card = {
   last4: string
   theme: Theme
   /** Catalog design id, or a personal JPEG thumbnail; never both. */
-  art: string
   image: string
   statementDay: number
   /** `day`: fixed day of month; `after`: N days after the statement date. */
@@ -140,7 +139,6 @@ export type Template = {
   currencies: string[]
   fee: number | null
   feeNote: string
-  checked: string
   sources: { label: string; url: string }[]
   perks: PerkSpec[]
 }
@@ -181,7 +179,7 @@ export const uid = () =>
 export function blankCard(region = 'CN', currency = 'CNY'): Card {
   return {
     id: uid(), bank: '', name: '', network: 'UnionPay', region, currencies: [currency], last4: '',
-    theme: 'obsidian', art: '', image: '', statementDay: 0, dueMode: 'day', dueDay: 0, fee: null,
+    theme: 'obsidian', image: '', statementDay: 0, dueMode: 'day', dueDay: 0, fee: null,
     anniversary: '', feeNote: '', feeLog: [], product: '', note: '',
   }
 }

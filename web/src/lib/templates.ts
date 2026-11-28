@@ -6,7 +6,7 @@ import { blankCard, networks, perkFromSpec, uid, type Card, type Perk, type Perk
 export function blankTemplate(): Template {
   return {
     key: 'user-' + uid(), bank: '', name: '', alias: '', region: 'CN', network: 'UnionPay', currencies: ['CNY'],
-    fee: null, feeNote: '', checked: '', sources: [], perks: [],
+    fee: null, feeNote: '', sources: [], perks: [],
   }
 }
 
@@ -53,7 +53,7 @@ const templateSchema = z.object({
   bank: z.string().trim().min(1).max(180), name: z.string().trim().min(1).max(240), alias: z.string().max(360),
   region: z.string().length(2), network: z.enum(networks),
   currencies: z.array(code).min(1).max(12),
-  fee: minor.nullable(), feeNote: z.string().max(600), checked: date,
+  fee: minor.nullable(), feeNote: z.string().max(600),
   sources: z.array(z.object({ label: z.string().min(1).max(400), url: z.url({ protocol: /^https?$/ }) })).max(100),
   perks: z.array(specSchema).max(100),
 })

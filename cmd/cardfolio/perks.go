@@ -75,7 +75,6 @@ type Template struct {
 	Currencies []string   `json:"currencies"`
 	Fee        *int64     `json:"fee"`
 	FeeNote    string     `json:"feeNote"`
-	Checked    string     `json:"checked"`
 	Sources    []Source   `json:"sources"`
 	Perks      []PerkSpec `json:"perks"`
 }
@@ -151,7 +150,7 @@ func (t Template) valid() bool {
 	if !strings.HasPrefix(t.Key, "user-") || !label(t.Bank, 180) || !label(t.Name, 240) || len(t.Alias) > 360 || !regionOK(t.Region) || !slices.Contains(networks, t.Network) || !currenciesOK(t.Currencies) {
 		return false
 	}
-	if (t.Fee != nil && !amount(*t.Fee)) || len(t.FeeNote) > 600 || !optionalDate(t.Checked) || len(t.Sources) > 100 || len(t.Perks) > 100 {
+	if (t.Fee != nil && !amount(*t.Fee)) || len(t.FeeNote) > 600 || len(t.Sources) > 100 || len(t.Perks) > 100 {
 		return false
 	}
 	for _, s := range t.Sources {

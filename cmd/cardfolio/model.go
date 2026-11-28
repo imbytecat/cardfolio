@@ -26,7 +26,6 @@ type Card struct {
 	Currencies   []string    `json:"currencies"`
 	Last4        string      `json:"last4"`
 	Theme        string      `json:"theme"`
-	Art          string      `json:"art"`
 	Image        string      `json:"image"`
 	StatementDay int         `json:"statementDay"`
 	DueDay       int         `json:"dueDay"`
@@ -163,7 +162,7 @@ func (c Card) valid() bool {
 	if !keyPattern.MatchString(c.ID) || !label(c.Bank, 180) || !label(c.Name, 240) || !slices.Contains(networks, c.Network) || !regionOK(c.Region) || !currenciesOK(c.Currencies) {
 		return false
 	}
-	if (c.Last4 != "" && !lastFour.MatchString(c.Last4)) || !slices.Contains(themes, c.Theme) || (c.Art != "" && !keyPattern.MatchString(c.Art)) || !imageOK(c.Image) || (c.Art != "" && c.Image != "") {
+	if (c.Last4 != "" && !lastFour.MatchString(c.Last4)) || !slices.Contains(themes, c.Theme) || !imageOK(c.Image) {
 		return false
 	}
 	dueMax := 31

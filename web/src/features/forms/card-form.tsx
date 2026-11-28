@@ -89,7 +89,7 @@ export function CardForm({ card, template, onDone }: { card?: Card; template?: T
       ...(card ?? blankCard()),
       id: card?.id ?? base.id,
       bank: values.bank.trim(), name: values.name.trim(), network: values.network, region: values.region, currencies,
-      last4: values.last4, theme: values.theme, image: values.image, art: '',
+      last4: values.last4, theme: values.theme, image: values.image,
       statementDay: values.statementDay, dueMode: values.dueMode, dueDay: values.dueMode === 'day' ? Math.min(values.dueDay, 31) : values.dueDay,
       fee: values.feeKnown ? (parseAmount(values.fee || '0', values.primary) ?? 0) : null,
       anniversary: values.anniversary, feeNote: values.feeNote.trim(), note: values.note.trim(),
