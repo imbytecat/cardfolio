@@ -91,7 +91,7 @@ function AddCardButton() {
   )
 }
 
-const route = getRouteApi('/cards')
+const route = getRouteApi('/_app/cards')
 
 export function CardsPage() {
   const wallet = useWallet()

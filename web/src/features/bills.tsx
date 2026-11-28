@@ -90,7 +90,7 @@ export function MissingStatements({ cards }: { cards: Card[] }) {
   )
 }
 
-const route = getRouteApi('/bills')
+const route = getRouteApi('/_app/bills')
 
 export function BillsPage() {
   const wallet = useWallet()

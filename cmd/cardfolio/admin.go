@@ -1,13 +1,16 @@
 package main
 
 import (
+	"crypto/rand"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // The first account becomes an administrator; administrators manage users and site settings.
@@ -41,16 +44,31 @@ func (s server) admin(next func(http.ResponseWriter, *http.Request, account)) ht
 	}
 }
 
+var started = time.Now()
+
+// adminSystem reports what the overview page shows besides settings and users.
+func (s server) adminSystem(w http.ResponseWriter, _ *http.Request, _ account) {
+	var size int64
+	if err := s.db.QueryRow("SELECT page_count*page_size FROM pragma_page_count(),pragma_page_size()").Scan(&size); err != nil {
+		internal(w, err)
+		return
+	}
+	reply(w, 200, map[string]any{"version": version, "started": started.Unix(), "databaseBytes": size, "secureCookie": s.secure})
+}
+
 type adminUser struct {
 	ID    int64  `json:"id"`
 	Email string `json:"email"`
 	Admin bool   `json:"admin"`
 	Cards int    `json:"cards"`
+	// LastSeen is the last sign-in within the session lifetime, or 0.
+	LastSeen int64 `json:"lastSeen"`
 }
 
 func (s server) adminUsers(w http.ResponseWriter, _ *http.Request, _ account) {
-	rows, err := s.db.Query(`SELECT a.id,a.email,EXISTS(SELECT 1 FROM admins d WHERE d.user_id=a.id),COALESCE(w.data,'')
-	  FROM accounts a LEFT JOIN wallets w ON w.user_id=a.id ORDER BY a.id`)
+	rows, err := s.db.Query(`SELECT a.id,a.email,EXISTS(SELECT 1 FROM admins d WHERE d.user_id=a.id),
+	  COALESCE(json_array_length(w.data,'$.cards'),0),COALESCE((SELECT max(expires) FROM sessions s WHERE s.user_id=a.id AND s.expires>?),0)
+	  FROM accounts a LEFT JOIN wallets w ON w.user_id=a.id ORDER BY a.id`, time.Now().Unix())
 	if err != nil {
 		internal(w, err)
 		return
@@ -59,14 +77,12 @@ func (s server) adminUsers(w http.ResponseWriter, _ *http.Request, _ account) {
 	users := []adminUser{}
 	for rows.Next() {
 		var u adminUser
-		var data string
-		if err = rows.Scan(&u.ID, &u.Email, &u.Admin, &data); err != nil {
+		if err = rows.Scan(&u.ID, &u.Email, &u.Admin, &u.Cards, &u.LastSeen); err != nil {
 			internal(w, err)
 			return
 		}
-		var wallet struct{ Cards []json.RawMessage }
-		if json.Unmarshal([]byte(data), &wallet) == nil {
-			u.Cards = len(wallet.Cards)
+		if u.LastSeen > 0 {
+			u.LastSeen -= sessionTTL
 		}
 		users = append(users, u)
 	}
@@ -75,6 +91,70 @@ func (s server) adminUsers(w http.ResponseWriter, _ *http.Request, _ account) {
 		return
 	}
 	reply(w, 200, users)
+}
+
+// createUser opens an account for someone, which matters once public registration is closed.
+// With email it sends a link to set a password; otherwise the administrator gets a temporary password to pass on.
+func (s server) createUser(w http.ResponseWriter, r *http.Request, a account) {
+	var in struct{ Email string }
+	if !readBody(w, r, &in) {
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(in.Email))
+	if !validAddress(email) {
+		fail(w, 400, "请输入有效的邮箱")
+		return
+	}
+	cfg, err := s.settings()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	password := rand.Text()
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	defer tx.Rollback()
+	id, err := createAccount(tx, email, hash)
+	if errors.Is(err, errTaken) {
+		fail(w, 409, "该邮箱已注册")
+		return
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	out := struct {
+		User      adminUser `json:"user"`
+		Emailed   bool      `json:"emailed"`
+		Password  string    `json:"password,omitempty"`
+		MailError string    `json:"mailError,omitempty"`
+	}{User: adminUser{ID: id, Email: email}}
+	if cfg.mailReady() {
+		token, err := s.issueReset(id, welcomeTTL)
+		if err == nil {
+			err = s.send(r.Context(), welcomeEmail(cfg.SiteURL, email, a.Email, token))
+		}
+		out.Emailed = err == nil
+		if err != nil {
+			// The account exists either way; hand over the temporary password instead.
+			out.MailError = err.Error()
+		}
+	}
+	if !out.Emailed {
+		out.Password = password
+	}
+	reply(w, 200, out)
 }
 
 func userID(r *http.Request) int64 {
@@ -129,7 +209,7 @@ func (s server) adminReset(w http.ResponseWriter, r *http.Request, a account) {
 		return
 	}
 	if cfg.mailReady() {
-		token, err := s.issueReset(id)
+		token, err := s.issueReset(id, resetTTL)
 		if err == nil {
 			err = s.send(r.Context(), resetEmail(cfg.SiteURL, email, token))
 		}

@@ -14,7 +14,7 @@ import { balances, ledger, type Balance, type LedgerEntry } from '@/lib/split'
 import { cn } from '@/lib/utils'
 import { InviteList, SharedLedgers } from './shared'
 
-const route = getRouteApi('/split')
+const route = getRouteApi('/_app/split')
 
 function PersonCard({ person, rows, selected, onSelect, link }: { person: Person; rows: Balance[]; selected: boolean; onSelect: () => void; link?: LinkState }) {
   const open = useEditor()

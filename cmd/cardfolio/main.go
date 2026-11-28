@@ -154,8 +154,8 @@ func (s server) auth(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	if registering {
-		err = tx.QueryRow("INSERT INTO accounts(email,password) VALUES(?,?) ON CONFLICT(email) DO NOTHING RETURNING id", email, password).Scan(&a.ID)
-		if errors.Is(err, sql.ErrNoRows) {
+		a.ID, err = createAccount(tx, email, password)
+		if errors.Is(err, errTaken) {
 			fail(w, 409, "该邮箱已注册")
 			return
 		}
@@ -163,22 +163,34 @@ func (s server) auth(w http.ResponseWriter, r *http.Request) {
 			internal(w, err)
 			return
 		}
-		data, err := json.Marshal(emptyWallet())
-		if err != nil {
-			internal(w, err)
-			return
-		}
-		if _, err = tx.Exec("INSERT INTO wallets(user_id,data) VALUES(?,?)", a.ID, string(data)); err != nil {
-			internal(w, err)
-			return
-		}
-		if err = promoteFirstAccount(tx); err != nil {
-			internal(w, err)
-			return
-		}
 	}
 	s.finishSignIn(w, r, tx, a)
 }
+
+var errTaken = errors.New("email taken")
+
+// createAccount adds an account with an empty wallet. The first account becomes an administrator.
+func createAccount(tx *sql.Tx, email string, passwordHash []byte) (int64, error) {
+	var id int64
+	err := tx.QueryRow("INSERT INTO accounts(email,password) VALUES(?,?) ON CONFLICT(email) DO NOTHING RETURNING id", email, passwordHash).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, errTaken
+	}
+	if err != nil {
+		return 0, err
+	}
+	data, err := json.Marshal(emptyWallet())
+	if err == nil {
+		_, err = tx.Exec("INSERT INTO wallets(user_id,data) VALUES(?,?)", id, string(data))
+	}
+	if err == nil {
+		err = promoteFirstAccount(tx)
+	}
+	return id, err
+}
+
+// Sessions last 30 days from sign-in and are not extended, so the newest one tells when the account last signed in.
+const sessionTTL = 30 * 24 * 60 * 60
 
 // finishSignIn opens a session inside tx, commits, sets the cookie and replies with the account.
 func (s server) finishSignIn(w http.ResponseWriter, r *http.Request, tx *sql.Tx, a account) {
@@ -186,13 +198,12 @@ func (s server) finishSignIn(w http.ResponseWriter, r *http.Request, tx *sql.Tx,
 	rand.Read(key[:])
 	token := hex.EncodeToString(key[:])
 	hash := sha256.Sum256([]byte(token))
-	const ttl = 30 * 24 * 60 * 60
 	now := time.Now().Unix()
 	if _, err := tx.Exec("DELETE FROM sessions WHERE expires<=? OR token=?", now, sessionHash(r)); err != nil {
 		internal(w, err)
 		return
 	}
-	if _, err := tx.Exec("INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)", hash[:], a.ID, now+ttl); err != nil {
+	if _, err := tx.Exec("INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)", hash[:], a.ID, now+sessionTTL); err != nil {
 		internal(w, err)
 		return
 	}
@@ -204,7 +215,7 @@ func (s server) finishSignIn(w http.ResponseWriter, r *http.Request, tx *sql.Tx,
 		internal(w, err)
 		return
 	}
-	s.setCookie(w, r, token, ttl)
+	s.setCookie(w, r, token, sessionTTL)
 	s.envelope(w, a)
 }
 
@@ -296,7 +307,9 @@ func (s server) handler() http.Handler {
 	api.HandleFunc("GET /api/config", s.publicConfig)
 	api.Handle("POST /api/password/forgot", sensitive(http.HandlerFunc(s.forgotPassword)))
 	api.Handle("POST /api/password/reset", sensitive(http.HandlerFunc(s.resetWithToken)))
+	api.HandleFunc("GET /api/admin/system", s.admin(s.adminSystem))
 	api.HandleFunc("GET /api/admin/users", s.admin(s.adminUsers))
+	api.Handle("POST /api/admin/users", sensitive(s.admin(s.createUser)))
 	api.HandleFunc("POST /api/admin/users/{id}/role", s.admin(s.setRole))
 	api.Handle("POST /api/admin/users/{id}/reset", sensitive(s.admin(s.adminReset)))
 	api.HandleFunc("DELETE /api/admin/users/{id}", s.admin(s.adminDeleteUser))

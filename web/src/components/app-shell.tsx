@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
-  ChevronsUpDown, Ellipsis, Gift, HandCoins, LayoutDashboard, LogOut, Monitor, Moon, Plus, ReceiptText, Settings,
+  ArrowLeft, ChevronsUpDown, Ellipsis, Gift, HandCoins, LayoutDashboard, LogOut, Monitor, Moon, Plus, ReceiptText, Settings,
   ShieldCheck, ShoppingBag, Sun, WalletCards, type LucideIcon,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
@@ -45,10 +45,12 @@ function useActive() {
   return (to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(to + '/'))
 }
 
-function UserMenu({ email }: { email: string }) {
+/** Account menu shared by the app and the admin console; administrators switch between the two here. */
+export function UserMenu({ email, admin }: { email: string; admin: boolean }) {
   const { signOut } = useAuth()
   const { theme = 'system', setTheme } = useTheme()
-  const { isMobile } = useSidebar()
+  const { isMobile, setOpenMobile } = useSidebar()
+  const inAdmin = useRouterState({ select: (s) => s.location.pathname.startsWith('/admin') })
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -68,6 +70,12 @@ function UserMenu({ email }: { email: string }) {
           <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        {admin && (
+          <DropdownMenuItem render={<Link to={inAdmin ? '/' : '/admin'} onClick={() => setOpenMobile(false)} />}>
+            {inAdmin ? <ArrowLeft /> : <ShieldCheck />}
+            {inAdmin ? '返回卡簿' : '管理后台'}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
             {theme === 'dark' ? <Moon /> : theme === 'light' ? <Sun /> : <Monitor />}
@@ -141,14 +149,6 @@ function AppSidebar({ email, admin }: { email: string; admin: boolean }) {
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
-          {admin && (
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={active('/admin')} tooltip="管理" render={<Link to="/admin" onClick={() => setOpenMobile(false)} />}>
-                <ShieldCheck />
-                <span>管理</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          )}
           <SidebarMenuItem>
             <SidebarMenuButton isActive={active('/settings')} tooltip="设置" render={<Link to="/settings" onClick={() => setOpenMobile(false)} />}>
               <Settings />
@@ -156,7 +156,7 @@ function AppSidebar({ email, admin }: { email: string; admin: boolean }) {
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>
-            <UserMenu email={email} />
+            <UserMenu email={email} admin={admin} />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>

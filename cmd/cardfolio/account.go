@@ -102,10 +102,14 @@ func resetPassword(db *sql.DB, email string) (string, error) {
 	return password, err
 }
 
-const resetTTL = 60 * 60
+// Reset links from "forgot password" last an hour; links in welcome emails for accounts created by an administrator last three days.
+const (
+	resetTTL   = 60 * 60
+	welcomeTTL = 3 * 24 * 60 * 60
+)
 
-// issueReset creates a single-use reset token for an account; only its hash is stored.
-func (s server) issueReset(userID int64) (string, error) {
+// issueReset creates a single-use link token for an account, replacing earlier ones; only its hash is stored.
+func (s server) issueReset(userID, ttl int64) (string, error) {
 	var raw [32]byte
 	rand.Read(raw[:])
 	token := hex.EncodeToString(raw[:])
@@ -114,7 +118,7 @@ func (s server) issueReset(userID int64) (string, error) {
 	if _, err := s.db.Exec("DELETE FROM password_resets WHERE user_id=? OR expires<=?", userID, now); err != nil {
 		return "", err
 	}
-	_, err := s.db.Exec("INSERT INTO password_resets(token,user_id,expires) VALUES(?,?,?)", hash[:], userID, now+resetTTL)
+	_, err := s.db.Exec("INSERT INTO password_resets(token,user_id,expires) VALUES(?,?,?)", hash[:], userID, now+ttl)
 	return token, err
 }
 
@@ -138,12 +142,14 @@ func (s server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(input.Email))
+	// Only reset links count toward the cooldown; a fresh welcome link must not hold back a reset email.
 	var id int64
 	var recent bool
-	err = s.db.QueryRow("SELECT id,EXISTS(SELECT 1 FROM password_resets p WHERE p.user_id=accounts.id AND p.expires>?) FROM accounts WHERE email=?",
-		time.Now().Unix()+resetTTL-resetCooldown, email).Scan(&id, &recent)
+	now := time.Now().Unix()
+	err = s.db.QueryRow("SELECT id,EXISTS(SELECT 1 FROM password_resets p WHERE p.user_id=accounts.id AND p.expires>? AND p.expires<=?) FROM accounts WHERE email=?",
+		now+resetTTL-resetCooldown, now+resetTTL, email).Scan(&id, &recent)
 	if err == nil && !recent {
-		token, err := s.issueReset(id)
+		token, err := s.issueReset(id, resetTTL)
 		if err != nil {
 			internal(w, err)
 			return

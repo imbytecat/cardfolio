@@ -19,7 +19,7 @@ import { BillRow, MissingStatements } from './bills'
 import { ExpenseRow } from './expenses'
 import { InfoRow, PerkTile } from './tiles'
 
-const route = getRouteApi('/cards/$cardId')
+const route = getRouteApi('/_app/cards/$cardId')
 
 function Facts({ card }: { card: Card }) {
   const fee = feeDates(card)

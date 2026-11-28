@@ -4,7 +4,7 @@ import { today } from './dates'
 import { convert, decimalRate } from './money'
 import { normalize, type Expense, type Network, type Person, type Settlement, type Wallet } from './model'
 
-type Account = { email: string; admin: boolean; revision: string; data: Wallet }
+export type Account = { email: string; admin: boolean; revision: string; data: Wallet }
 
 class APIError extends Error {
   readonly status: number
@@ -122,7 +122,11 @@ export function useAuth() {
   const signIn = useMutation({
     mutationFn: ({ mode, email, password }: { mode: 'login' | 'register'; email: string; password: string }) =>
       request<Account>(mode, { method: 'POST', body: { email, password } }),
-    onSuccess: (a) => signedIn(client, a),
+    onSuccess: (a, { mode }) => {
+      signedIn(client, a)
+      if (mode === 'register' && a.admin)
+        toast.success('你是第一个注册的账户，已成为管理员', { description: '头像菜单里可以进入管理后台，管理用户、注册和邮件。', duration: 8000 })
+    },
   })
   const signOut = useMutation({
     mutationFn: () => request('logout', { method: 'POST' }),
@@ -251,7 +255,11 @@ export function useAccountActions() {
   }
 }
 
-export type AdminUser = { id: number; email: string; admin: boolean; cards: number }
+/** `lastSeen` is the last sign-in within the past 30 days, or 0. */
+export type AdminUser = { id: number; email: string; admin: boolean; cards: number; lastSeen: number }
+export type AdminSystem = { version: string; started: number; databaseBytes: number; secureCookie: boolean }
+/** A new account: either a set-password email went out, or here is a temporary password to pass on. */
+export type CreatedUser = { user: AdminUser; emailed: boolean; password?: string; mailError?: string }
 export type MailProvider = '' | 'smtp' | 'cloudflare'
 export type MailSettings = {
   provider: MailProvider
@@ -271,6 +279,7 @@ export type SiteSettings = { siteURL: string; registration: boolean; mail: MailS
 export type SiteSettingsView = SiteSettings & { smtpPasswordSet: boolean; cfTokenSet: boolean; mailReady: boolean }
 
 export const useAdminUsers = () => useQuery({ queryKey: ['admin', 'users'], queryFn: () => request<AdminUser[]>('admin/users') })
+export const useAdminSystem = () => useQuery({ queryKey: ['admin', 'system'], queryFn: () => request<AdminSystem>('admin/system') })
 export const useSiteSettings = () => useQuery({ queryKey: ['admin', 'settings'], queryFn: () => request<SiteSettingsView>('admin/settings') })
 
 /** The saved settings as a request body; secrets stay blank so the server keeps them. */
@@ -290,6 +299,10 @@ export function useAdminActions() {
         toast.success(admin ? '已设为管理员' : '已取消管理员')
       },
       onError,
+    }),
+    createUser: useMutation({
+      mutationFn: (email: string) => request<CreatedUser>('admin/users', { method: 'POST', body: { email } }),
+      onSuccess: () => void users(),
     }),
     resetPassword: useMutation({
       mutationFn: (id: number) => request<{ emailed: boolean; password?: string }>(`admin/users/${id}/reset`, { method: 'POST' }),

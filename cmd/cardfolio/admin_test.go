@@ -116,6 +116,38 @@ func TestAdministrators(t *testing.T) {
 	if users := decode[[]adminUser](t, call(owner, "GET", "/api/admin/users", "", 200)); len(users) != 2 || !users[0].Admin || users[1].Admin || users[1].Email != "member@example.test" {
 		t.Fatalf("users %+v", users)
 	}
+	call(member, "GET", "/api/admin/system", "", 403)
+	system := decode[struct {
+		Version       string
+		Started       int64
+		DatabaseBytes int64
+		SecureCookie  bool
+	}](t, call(owner, "GET", "/api/admin/system", "", 200))
+	if system.Version != "dev" || system.Started == 0 || system.DatabaseBytes <= 0 || system.SecureCookie {
+		t.Fatalf("system %+v", system)
+	}
+
+	// Administrators open accounts directly; without email the new account gets a temporary password.
+	call(member, "POST", "/api/admin/users", `{"email":"new@example.test"}`, 403)
+	call(owner, "POST", "/api/admin/users", `{"email":"not-an-email"}`, 400)
+	call(owner, "POST", "/api/admin/users", `{"email":"Member@example.test"}`, 409)
+	created := decode[struct {
+		User     adminUser
+		Emailed  bool
+		Password string
+	}](t, call(owner, "POST", "/api/admin/users", `{"email":" New@Example.test "}`, 200))
+	if created.Emailed || len(created.Password) < 8 || created.User.Email != "new@example.test" || created.User.Admin {
+		t.Fatalf("created %+v", created)
+	}
+	users := decode[[]adminUser](t, call(owner, "GET", "/api/admin/users", "", 200))
+	if len(users) != 3 || users[2].LastSeen != 0 || time.Since(time.Unix(users[0].LastSeen, 0)) > time.Minute {
+		t.Fatalf("last sign-in %+v", users)
+	}
+	call(browser(), "POST", "/api/login", `{"email":"new@example.test","password":"`+created.Password+`"}`, 200)
+	if users = decode[[]adminUser](t, call(owner, "GET", "/api/admin/users", "", 200)); users[2].LastSeen == 0 {
+		t.Fatal("sign-in not recorded")
+	}
+	call(owner, "DELETE", "/api/admin/users/3", "", 200)
 
 	// There is always an administrator left.
 	call(owner, "POST", "/api/admin/users/1/role", `{"admin":false}`, 409)
@@ -239,6 +271,24 @@ func TestSettingsAndEmail(t *testing.T) {
 	call(member, "GET", "/api/me/wallet", "", 401) // other sessions are signed out
 	call(browser(), "POST", "/api/password/reset", `{"token":"`+token+`","password":"another-password"}`, 400)
 	call(browser(), "POST", "/api/login", `{"email":"member@example.test","password":"member-new-password"}`, 200)
+
+	// A new account gets a three-day link to set its password; asking for a reset right away still works.
+	created := decode[struct {
+		Emailed  bool
+		Password string
+	}](t, call(admin, "POST", "/api/admin/users", `{"email":"new@example.test"}`, 200))
+	if !created.Emailed || created.Password != "" {
+		t.Fatalf("created with email %+v", created)
+	}
+	welcome := receive(t, sent)
+	if welcome.To != "new@example.test" || !strings.Contains(welcome.Text, "admin@example.test") || !strings.Contains(welcome.Text, "3 天") {
+		t.Fatalf("welcome email %+v", welcome)
+	}
+	first := resetToken(t, welcome)
+	call(anon, "POST", "/api/password/forgot", `{"email":"new@example.test"}`, 200)
+	second := resetToken(t, receive(t, sent))
+	call(browser(), "POST", "/api/password/reset", `{"token":"`+first+`","password":"new-user-password"}`, 400) // replaced by the newer link
+	call(browser(), "POST", "/api/password/reset", `{"token":"`+second+`","password":"new-user-password"}`, 200)
 
 	// With email, an administrator reset sends a link instead of showing a password.
 	if raw := call(admin, "POST", "/api/admin/users/2/reset", "", 200); !strings.Contains(string(raw), `"emailed":true`) || strings.Contains(string(raw), "password") {

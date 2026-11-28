@@ -165,6 +165,12 @@ func resetEmail(siteURL, to, token string) Message {
 	return Message{To: to, Subject: "重置你的 Cardfolio 密码", Text: strings.Join(lines, "\n\n") + "\n\n" + link + "\n", HTML: layout(lines, link, "设置新密码")}
 }
 
+func welcomeEmail(siteURL, to, admin, token string) Message {
+	link := siteURL + "/reset/" + token
+	lines := []string{"你好，", admin + " 为你在 Cardfolio 创建了账户，登录邮箱是 " + to + "。", "点击下面的链接设置密码，链接 3 天内有效，只能使用一次。过期的话，在登录页点“忘记密码？”重新获取。"}
+	return Message{To: to, Subject: "你的 Cardfolio 账户已创建", Text: strings.Join(lines, "\n\n") + "\n\n" + link + "\n", HTML: layout(lines, link, "设置密码")}
+}
+
 func inviteEmail(siteURL, to, owner, name string) Message {
 	lines := []string{"你好，", owner + " 在 Cardfolio 把你加为分账成员（记作“" + name + "”）。", "用这个邮箱登录或注册后，在首页接受邀请，就能查看 TA 划给你的消费、你的还款和待还金额。"}
 	return Message{To: to, Subject: owner + " 邀请你查看分账", Text: strings.Join(lines, "\n\n") + "\n\n" + siteURL + "\n", HTML: layout(lines, siteURL, "打开 Cardfolio")}

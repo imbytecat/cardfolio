@@ -11,7 +11,7 @@ import type { PerkType } from '@/lib/model'
 import { byUrgency, progress } from '@/lib/perks'
 import { InfoRow, PerkTile } from './tiles'
 
-const route = getRouteApi('/perks')
+const route = getRouteApi('/_app/perks')
 const groups: { type: PerkType; title: string; description: string }[] = [
   { type: 'quota', title: '可用额度', description: '用一次少一次，按周期自动重置' },
   { type: 'goal', title: '达标任务', description: '根据关联卡片的消费自动统计进度' },

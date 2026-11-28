@@ -106,7 +106,7 @@ function SplitBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
   )
 }
 
-const route = getRouteApi('/expenses')
+const route = getRouteApi('/_app/expenses')
 
 export function ExpensesPage() {
   const wallet = useWallet()
