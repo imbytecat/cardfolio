@@ -1,6 +1,6 @@
 import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { normalize, type Wallet } from './model'
+import { normalize, type Expense, type Network, type Person, type Settlement, type Wallet } from './model'
 
 type Account = { email: string; revision: string; data: Wallet }
 
@@ -103,6 +103,11 @@ export function useUpdate() {
   }
 }
 
+/** Drops cached per-account data (keys, links, shared ledgers) when the signed-in account changes. */
+function forgetAccountData(client: QueryClient) {
+  client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'account' })
+}
+
 export function useAuth() {
   const client = useQueryClient()
   const signIn = useMutation({
@@ -110,6 +115,7 @@ export function useAuth() {
       request<Account>(mode, { method: 'POST', body: { email, password } }),
     onSuccess: (a) => {
       const account: Account = { ...a, data: normalize(a.data) }
+      forgetAccountData(client)
       client.setQueryData<Account | null>(accountQuery.queryKey, account)
       tabs?.postMessage('auth')
     },
@@ -118,7 +124,7 @@ export function useAuth() {
     mutationFn: () => request('logout', { method: 'POST' }),
     onSuccess: () => {
       client.setQueryData(accountQuery.queryKey, null)
-      client.removeQueries({ queryKey: ['fx'] })
+      forgetAccountData(client)
       tabs?.postMessage('auth')
     },
     onError: (e) => toast.error(e.message),
@@ -158,4 +164,34 @@ export function useKeyActions() {
     onError: (e) => toast.error(e.message),
   })
   return { create, revoke }
+}
+
+export type LinkState = { personId: string; email: string; accepted: boolean }
+export type SharedCard = { id: string; bank: string; name: string; network: Network }
+/** Read-only view of someone else's split ledger: only what they charged to you. */
+export type SharedLedger = { id: number; owner: string; person: Person; cards: SharedCard[]; expenses: Expense[]; settlements: Settlement[] }
+export type Invite = { id: number; owner: string; person: Person }
+
+export const useSplitLinks = (enabled = true) =>
+  useQuery({ queryKey: ['links'], queryFn: () => request<LinkState[]>('me/split/links'), enabled })
+
+export const useSharedWithMe = () =>
+  useQuery({ queryKey: ['shared'], queryFn: () => request<{ invites: Invite[]; shared: SharedLedger[] }>('me/split/shared'), refetchInterval: 30_000 })
+
+export function useLinkActions() {
+  const client = useQueryClient()
+  const done = (key: string, message: string) => () => {
+    void client.invalidateQueries({ queryKey: [key] })
+    toast.success(message)
+  }
+  const onError = (e: Error) => toast.error(e.message)
+  return {
+    invite: useMutation({
+      mutationFn: ({ personId, email }: { personId: string; email: string }) => request<LinkState>(`me/split/links/${personId}`, { method: 'PUT', body: { email } }),
+      onSuccess: done('links', '邀请已发出，对方登录后接受即可'),
+    }),
+    unlink: useMutation({ mutationFn: (personId: string) => request(`me/split/links/${personId}`, { method: 'DELETE' }), onSuccess: done('links', '已取消关联'), onError }),
+    accept: useMutation({ mutationFn: (id: number) => request(`me/split/shared/${id}/accept`, { method: 'POST' }), onSuccess: done('shared', '已接受，可以查看对方记给你的账了'), onError }),
+    leave: useMutation({ mutationFn: (id: number) => request(`me/split/shared/${id}`, { method: 'DELETE' }), onSuccess: done('shared', '已退出'), onError }),
+  }
 }

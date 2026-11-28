@@ -230,6 +230,7 @@ func (s server) save(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
+	s.pruneLinks(a.ID, input.Data)
 	tag = revision(a.ID, version)
 	w.Header().Set("ETag", tag)
 	reply(w, 200, map[string]any{"version": version, "revision": tag})
@@ -266,6 +267,12 @@ func (s server) handler() http.Handler {
 	api.HandleFunc("GET /api/me/keys", s.listKeys)
 	api.HandleFunc("POST /api/me/keys", s.createKey)
 	api.HandleFunc("DELETE /api/me/keys/{id}", s.deleteKey)
+	api.HandleFunc("GET /api/me/split/links", s.splitLinks)
+	api.HandleFunc("PUT /api/me/split/links/{person}", s.inviteMember)
+	api.HandleFunc("DELETE /api/me/split/links/{person}", s.unlinkMember)
+	api.HandleFunc("GET /api/me/split/shared", s.sharedWithMe)
+	api.HandleFunc("POST /api/me/split/shared/{id}/accept", s.acceptInvite)
+	api.HandleFunc("DELETE /api/me/split/shared/{id}", s.leaveShared)
 	external := limit(120, "请求过于频繁，请稍后再试")
 	api.Handle("GET /api/v1/cards", external(s.keyed(s.apiCards)))
 	api.Handle("GET /api/v1/expenses", external(s.keyed(s.apiExpenses)))

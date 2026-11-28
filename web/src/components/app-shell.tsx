@@ -19,7 +19,7 @@ import {
   SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar,
 } from '@/components/ui/sidebar'
 import { agenda } from '@/lib/agenda'
-import { useAuth, useWallet } from '@/lib/api'
+import { useAuth, useSharedWithMe, useWallet } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 type NavItem = { to: '/' | '/cards' | '/perks' | '/expenses' | '/bills' | '/fees' | '/split'; title: string; icon: LucideIcon }
@@ -32,8 +32,13 @@ const pages: NavItem[] = [
   { to: '/fees', title: '年费', icon: CalendarClock },
 ]
 const splitPage: NavItem = { to: '/split', title: '分账', icon: HandCoins }
-/** The split page only shows up once the feature is turned on in settings. */
-const useNav = () => [...pages, ...(useWallet().split.enabled ? [splitPage] : [])]
+/** The split page shows up when you turn the feature on, or when someone shares their ledger with you. */
+function useNav() {
+  const wallet = useWallet()
+  const incoming = useSharedWithMe()
+  const others = (incoming.data?.shared.length ?? 0) + (incoming.data?.invites.length ?? 0)
+  return [...pages, ...(wallet.split.enabled || others ? [splitPage] : [])]
+}
 
 function useActive() {
   const path = useRouterState({ select: (s) => s.location.pathname })
@@ -95,9 +100,11 @@ function AppSidebar({ email }: { email: string }) {
   const nav = useNav()
   const active = useActive()
   const { setOpenMobile } = useSidebar()
+  const incoming = useSharedWithMe()
   const badges: Partial<Record<NavItem['to'], number>> = {
     '/': agenda(wallet).filter((a) => a.tone === 'danger' || a.tone === 'warn').length,
     '/bills': wallet.bills.filter((b) => !b.paid).length,
+    '/split': incoming.data?.invites.length,
   }
   return (
     <Sidebar variant="inset" collapsible="icon">

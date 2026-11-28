@@ -11,6 +11,7 @@ import { formatDate, formatFullDate, today } from '@/lib/dates'
 import { convert, currencyName, decimalRate, money } from '@/lib/money'
 import { byUrgency, progress } from '@/lib/perks'
 import { cn } from '@/lib/utils'
+import { InviteList, SharedSummary } from './shared'
 import { PerkTile } from './tiles'
 
 function greeting() {
@@ -174,6 +175,10 @@ export function OverviewPage() {
     return (
       <>
         <PageHeader title={greeting()} description={formatFullDate(today())} />
+        <div className="mb-6 space-y-3 empty:hidden">
+          <InviteList />
+          <SharedSummary />
+        </div>
         <EmptyState icon={WalletCards} title="从添加第一张卡开始" description="记录账期和年费，设置贵宾厅、刷免任务等权益，之后每一笔消费都会自动计入。" className="py-16">
           <Button onClick={() => open({ kind: 'card' })}>添加卡片</Button>
         </EmptyState>
@@ -183,6 +188,10 @@ export function OverviewPage() {
   return (
     <div className="space-y-8">
       <PageHeader title={greeting()} description={`${formatFullDate(today())} · ${items.length ? `有 ${items.length} 件事需要留意` : '近期没有待办'}`} />
+      <div className="space-y-3 empty:hidden">
+        <InviteList />
+        <SharedSummary />
+      </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Outstanding />
         <div className="grid grid-cols-3 gap-3 lg:grid-cols-1 lg:gap-4">

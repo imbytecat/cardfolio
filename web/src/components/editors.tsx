@@ -8,6 +8,7 @@ import { CardForm } from '@/features/forms/card-form'
 import { ExpenseForm } from '@/features/forms/expense-form'
 import { FeeForm } from '@/features/forms/fee-form'
 import { PerkForm, type PerkDraft } from '@/features/forms/perk-form'
+import { LinkForm } from '@/features/forms/link-form'
 import { PersonForm } from '@/features/forms/person-form'
 import { SettlementForm } from '@/features/forms/settlement-form'
 import { TemplateForm } from '@/features/forms/template-form'
@@ -36,6 +37,8 @@ function heading(e: Editor): [string, string?] {
       return [e.person ? '编辑成员' : '添加分账成员', '划给成员的消费会计入 TA 的待还金额']
     case 'settlement':
       return [e.settlement ? '编辑还款' : '记录还款', '收到还款后，对方的待还金额会相应减少']
+    case 'link':
+      return [`关联 ${e.person.name} 的账号`, '让对方在自己的账号里看到 TA 的那部分账']
   }
 }
 
@@ -85,6 +88,8 @@ function Body({ editor, close }: { editor: Editor; close: () => void }) {
       return <PersonForm person={editor.person} onDone={close} />
     case 'settlement':
       return <SettlementForm settlement={editor.settlement} personId={editor.personId} onDone={close} />
+    case 'link':
+      return <LinkForm person={editor.person} onDone={close} />
   }
 }
 

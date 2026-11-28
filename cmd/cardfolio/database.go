@@ -22,7 +22,14 @@ CREATE TABLE IF NOT EXISTS api_keys (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   name TEXT NOT NULL, prefix TEXT NOT NULL, hash BLOB NOT NULL UNIQUE,
   created INTEGER NOT NULL, last_used INTEGER NOT NULL DEFAULT 0);
-CREATE INDEX IF NOT EXISTS api_keys_user ON api_keys(user_id);`
+CREATE INDEX IF NOT EXISTS api_keys_user ON api_keys(user_id);
+CREATE TABLE IF NOT EXISTS split_links (
+  id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  person_id TEXT NOT NULL, email TEXT NOT NULL,
+  member_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE, created INTEGER NOT NULL,
+  UNIQUE(owner_id, person_id));
+CREATE INDEX IF NOT EXISTS split_links_email ON split_links(email);
+CREATE INDEX IF NOT EXISTS split_links_member ON split_links(member_id);`
 
 func openDB(path string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

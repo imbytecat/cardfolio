@@ -11,6 +11,7 @@ export type Editor =
   | { kind: 'template'; template?: Template }
   | { kind: 'person'; person?: Person }
   | { kind: 'settlement'; settlement?: Settlement; personId?: string }
+  | { kind: 'link'; person: Person }
 
 type Open = (e: Editor) => void
 export const EditorContext = createContext<{ open: Open; showPerk: (id: string) => void }>({ open: () => {}, showPerk: () => {} })

@@ -1,21 +1,22 @@
 import { Link, getRouteApi } from '@tanstack/react-router'
-import { ArrowRight, HandCoins, ListChecks, Pencil, UserPlus } from 'lucide-react'
+import { ArrowRight, HandCoins, Link2, ListChecks, Pencil, UserPlus } from 'lucide-react'
 import { CardChip } from '@/components/card-face'
 import { useEditor } from '@/components/editor-context'
 import { EmptyState, PageHeader, Panel, Section, ToneBadge } from '@/components/page'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { useWallet } from '@/lib/api'
+import { useSharedWithMe, useSplitLinks, useWallet, type LinkState } from '@/lib/api'
 import { formatDate } from '@/lib/dates'
 import { money } from '@/lib/money'
 import type { Person } from '@/lib/model'
 import { balances, ledger, type Balance, type LedgerEntry } from '@/lib/split'
 import { cn } from '@/lib/utils'
+import { InviteList, SharedLedgers } from './shared'
 
 const route = getRouteApi('/split')
 
-function PersonCard({ person, rows, selected, onSelect }: { person: Person; rows: Balance[]; selected: boolean; onSelect: () => void }) {
+function PersonCard({ person, rows, selected, onSelect, link }: { person: Person; rows: Balance[]; selected: boolean; onSelect: () => void; link?: LinkState }) {
   const open = useEditor()
   const owed = rows.filter((b) => b.left > 0)
   const count = rows.reduce((n, b) => n + b.count, 0)
@@ -26,8 +27,21 @@ function PersonCard({ person, rows, selected, onSelect }: { person: Person; rows
         <PersonAvatar person={person} className="size-10 text-base" />
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{person.name}</p>
-          <p className="text-xs text-muted-foreground">{count ? `${count} 笔消费` : '还没有划分消费'}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {count ? `${count} 笔消费` : '还没有划分消费'}
+            {link && (link.accepted ? ` · 已关联 ${link.email}` : ` · 等待 ${link.email} 接受`)}
+          </p>
         </div>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`关联 ${person.name} 的账号`}
+          title={link?.accepted ? '已关联账号' : '关联账号'}
+          className={cn(link?.accepted && 'text-success')}
+          onClick={() => open({ kind: 'link', person })}
+        >
+          <Link2 />
+        </Button>
         <Button variant="ghost" size="icon-sm" aria-label={`编辑 ${person.name}`} onClick={() => open({ kind: 'person', person })}>
           <Pencil />
         </Button>
@@ -107,9 +121,20 @@ export function SplitPage() {
   const table = balances(wallet)
   const entries = ledger(wallet, filter)
   const byId = (id: string) => people.find((p) => p.id === id)
+  const links = useSplitLinks(wallet.split.enabled)
+  const incoming = useSharedWithMe()
+  const others = (incoming.data?.shared.length ?? 0) + (incoming.data?.invites.length ?? 0)
 
   if (!wallet.split.enabled)
-    return (
+    return others ? (
+      <>
+        <PageHeader title="分账" description="别人记给你的账；想记录别人欠你的钱，可以在设置里开启分账" />
+        <div className="space-y-8">
+          <InviteList />
+          <SharedLedgers />
+        </div>
+      </>
+    ) : (
       <EmptyState icon={HandCoins} title="分账没有开启" description="在设置里打开“分账”后，可以把副卡或代付的消费划给家人朋友。">
         <Button render={<Link to="/settings" />}>前往设置</Button>
       </EmptyState>
@@ -133,6 +158,9 @@ export function SplitPage() {
           </>
         }
       />
+      <div className="mb-8 empty:hidden">
+        <InviteList />
+      </div>
       {!people.length ? (
         <EmptyState icon={UserPlus} title="先添加一位成员" description="比如给女朋友开的副卡：添加“女朋友”，再把副卡的消费划给她。" className="py-16">
           <Button onClick={() => open({ kind: 'person' })}>添加成员</Button>
@@ -147,6 +175,7 @@ export function SplitPage() {
                 rows={table.get(p.id) ?? []}
                 selected={filter === p.id}
                 onSelect={() => void navigate({ search: filter === p.id ? {} : { person: p.id } })}
+                link={links.data?.find((l) => l.personId === p.id)}
               />
             ))}
           </div>
@@ -194,6 +223,9 @@ export function SplitPage() {
           </Section>
         </div>
       )}
+      <div className="mt-8 empty:hidden">
+        <SharedLedgers />
+      </div>
     </>
   )
 }
