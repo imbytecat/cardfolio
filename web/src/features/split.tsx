@@ -12,7 +12,7 @@ import { money } from '@/lib/money'
 import type { Person } from '@/lib/model'
 import { balances, ledger, type Balance, type LedgerEntry } from '@/lib/split'
 import { cn } from '@/lib/utils'
-import { InviteList, SharedLedgers } from './shared'
+import { SharedLedgers } from './shared'
 
 const route = getRouteApi('/_app/split')
 
@@ -29,7 +29,7 @@ function PersonCard({ person, rows, selected, onSelect, link }: { person: Person
           <p className="truncate font-medium">{person.name}</p>
           <p className="truncate text-xs text-muted-foreground">
             {count ? `${count} 笔消费` : '还没有划分消费'}
-            {link && (link.accepted ? ` · 已关联 ${link.email}` : ` · 等待 ${link.email} 接受`)}
+            {link && (link.accepted ? ` · 已关联 ${link.member}` : link.expires ? ' · 等待对方接受邀请' : ' · 邀请链接已过期')}
           </p>
         </div>
         <Button
@@ -123,14 +123,13 @@ export function SplitPage() {
   const byId = (id: string) => people.find((p) => p.id === id)
   const links = useSplitLinks(wallet.split.enabled)
   const incoming = useSharedWithMe()
-  const others = (incoming.data?.shared.length ?? 0) + (incoming.data?.invites.length ?? 0)
+  const others = incoming.data?.length ?? 0
 
   if (!wallet.split.enabled)
     return others ? (
       <>
         <PageHeader title="分账" description="别人记给你的账；想记录别人欠你的钱，可以在设置里开启分账" />
         <div className="space-y-8">
-          <InviteList />
           <SharedLedgers />
         </div>
       </>
@@ -158,9 +157,6 @@ export function SplitPage() {
           </>
         }
       />
-      <div className="mb-8 empty:hidden">
-        <InviteList />
-      </div>
       {!people.length ? (
         <EmptyState icon={UserPlus} title="先添加一位成员" description="比如给女朋友开的副卡：添加“女朋友”，再把副卡的消费划给她。" className="py-16">
           <Button onClick={() => open({ kind: 'person' })}>添加成员</Button>

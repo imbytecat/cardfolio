@@ -29,7 +29,7 @@ func TestCloudflareMail(t *testing.T) {
 	account := strings.Repeat("0f", 16)
 	cfg := MailSettings{Provider: "cloudflare", From: "noreply@example.test", FromName: "卡簿", CFAccount: account, CFToken: "cf-token"}
 
-	if err := sendCloudflare(context.Background(), cfg, resetEmail("https://cards.example.test", "to@example.test", "abc")); err != nil {
+	if err := sendCloudflare(context.Background(), cfg, resetEmail("https://cards.example.test", "to@example.test", "abc", "1 小时")); err != nil {
 		t.Fatal(err)
 	}
 	if path != "/client/v4/accounts/"+account+"/email/sending/send" || auth != "Bearer cf-token" {
@@ -110,7 +110,7 @@ func fakeSMTP(t *testing.T) (int, chan string) {
 func TestSMTPMail(t *testing.T) {
 	port, session := fakeSMTP(t)
 	cfg := MailSettings{Provider: "smtp", From: "noreply@example.test", FromName: "卡簿", SMTPHost: "127.0.0.1", SMTPPort: port, SMTPSecurity: "none"}
-	if err := sendSMTP(context.Background(), cfg, inviteEmail("https://cards.example.test", "to@example.test", "owner@example.test", "女朋友")); err != nil {
+	if err := sendSMTP(context.Background(), cfg, inviteEmail("https://cards.example.test", "to@example.test", "owner@example.test", "女朋友", "abc")); err != nil {
 		t.Fatal(err)
 	}
 	got := <-session

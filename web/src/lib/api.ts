@@ -120,12 +120,13 @@ function signedIn(client: QueryClient, a: Account) {
 export function useAuth() {
   const client = useQueryClient()
   const signIn = useMutation({
-    mutationFn: ({ mode, email, password }: { mode: 'login' | 'register'; email: string; password: string }) =>
-      request<Account>(mode, { method: 'POST', body: { email, password } }),
+    /** `invite` is a split invite token; it allows sign-up while registration is closed. */
+    mutationFn: ({ mode, email, password, invite }: { mode: 'login' | 'register'; email: string; password: string; invite?: string }) =>
+      request<Account>(mode, { method: 'POST', body: { email, password, ...(invite ? { invite } : {}) } }),
     onSuccess: (a, { mode }) => {
       signedIn(client, a)
       if (mode === 'register' && a.admin)
-        toast.success('你是第一个注册的账户，已成为管理员', { description: '头像菜单里可以进入管理后台，管理用户、注册和邮件。', duration: 8000 })
+        toast.success('管理员账户已创建', { description: '头像菜单里可以进入管理后台：添加用户、配置邮件。', duration: 8000 })
     },
   })
   const signOut = useMutation({
@@ -140,9 +141,17 @@ export function useAuth() {
   return { signIn, signOut }
 }
 
-/** What the sign-in page needs to know: whether sign-up is open and whether email works. */
+/** What the sign-in page needs: first-run setup (no account yet), open sign-up, working email. */
 export const usePublicConfig = () =>
-  useQuery({ queryKey: ['config'], queryFn: () => request<{ registration: boolean; mail: boolean }>('config'), staleTime: 60_000 })
+  useQuery({ queryKey: ['config'], queryFn: () => request<{ setup: boolean; registration: boolean; mail: boolean }>('config'), staleTime: 60_000 })
+
+/**
+ * A single-use link the server created. When it was not emailed, `path` comes back (and `url` once the
+ * site address is set) for the sender to pass on.
+ */
+export type OneTimeLink = { emailed: boolean; path?: string; url?: string; mailError?: string }
+/** The absolute link, falling back to this browser's address when the site address is not set. */
+export const linkURL = (l: OneTimeLink) => l.url || (l.path ? location.origin + l.path : '')
 
 export function usePasswordReset() {
   const client = useQueryClient()
@@ -206,17 +215,22 @@ export function useKeyActions() {
   return { create, revoke }
 }
 
-export type LinkState = { personId: string; email: string; accepted: boolean }
+/** `email` is where the invite was sent, `member` the account that accepted; `expires` is 0 when no link is live. */
+export type LinkState = { personId: string; email: string; accepted: boolean; member: string; expires: number }
 export type SharedCard = { id: string; bank: string; name: string; network: Network }
 /** Read-only view of someone else's split ledger: only what they charged to you. */
 export type SharedLedger = { id: number; owner: string; person: Person; cards: SharedCard[]; expenses: Expense[]; settlements: Settlement[] }
-export type Invite = { id: number; owner: string; person: Person }
+export type Invite = { owner: string; person: Person }
 
 export const useSplitLinks = (enabled = true) =>
   useQuery({ queryKey: ['links'], queryFn: () => request<LinkState[]>('me/split/links'), enabled })
 
 export const useSharedWithMe = () =>
-  useQuery({ queryKey: ['shared'], queryFn: () => request<{ invites: Invite[]; shared: SharedLedger[] }>('me/split/shared'), refetchInterval: 30_000 })
+  useQuery({ queryKey: ['shared'], queryFn: () => request<SharedLedger[]>('me/split/shared'), refetchInterval: 30_000 })
+
+/** Who sent an invite link; works signed out. */
+export const useInvite = (token: string) =>
+  useQuery({ queryKey: ['invite', token], queryFn: () => request<Invite>(`invites/${token}`), retry: false, staleTime: Infinity })
 
 export function useLinkActions() {
   const client = useQueryClient()
@@ -226,13 +240,17 @@ export function useLinkActions() {
   }
   const onError = (e: Error) => toast.error(e.message)
   return {
+    /** Creates a fresh invite link (replacing any earlier one), emailed too when an address is given. */
     invite: useMutation({
       mutationFn: ({ personId, email }: { personId: string; email: string }) =>
-        request<LinkState & { emailed: boolean }>(`me/split/links/${personId}`, { method: 'PUT', body: { email } }),
-      onSuccess: (link) => done('links', link.emailed ? `邀请邮件已发到 ${link.email}` : '已发出邀请，对方用这个邮箱登录后接受即可')(),
+        request<LinkState & OneTimeLink>(`me/split/links/${personId}`, { method: 'PUT', body: { email } }),
+      onSuccess: () => void client.invalidateQueries({ queryKey: ['links'] }),
     }),
     unlink: useMutation({ mutationFn: (personId: string) => request(`me/split/links/${personId}`, { method: 'DELETE' }), onSuccess: done('links', '已取消关联'), onError }),
-    accept: useMutation({ mutationFn: (id: number) => request(`me/split/shared/${id}/accept`, { method: 'POST' }), onSuccess: done('shared', '已接受，可以查看对方记给你的账了'), onError }),
+    accept: useMutation({
+      mutationFn: (token: string) => request<{ id: number }>(`invites/${token}/accept`, { method: 'POST' }),
+      onSuccess: () => void client.invalidateQueries({ queryKey: ['shared'] }),
+    }),
     leave: useMutation({ mutationFn: (id: number) => request(`me/split/shared/${id}`, { method: 'DELETE' }), onSuccess: done('shared', '已退出'), onError }),
   }
 }
@@ -258,8 +276,8 @@ export function useAccountActions() {
 /** `lastSeen` is the last sign-in within the past 30 days, or 0. */
 export type AdminUser = { id: number; email: string; admin: boolean; cards: number; lastSeen: number }
 export type AdminSystem = { version: string; started: number; databaseBytes: number; secureCookie: boolean }
-/** A new account: either a set-password email went out, or here is a temporary password to pass on. */
-export type CreatedUser = { user: AdminUser; emailed: boolean; password?: string; mailError?: string }
+/** A new account and how its set-password link went out. */
+export type CreatedUser = OneTimeLink & { user: AdminUser }
 export type MailProvider = '' | 'smtp' | 'cloudflare'
 export type MailSettings = {
   provider: MailProvider
@@ -305,7 +323,7 @@ export function useAdminActions() {
       onSuccess: () => void users(),
     }),
     resetPassword: useMutation({
-      mutationFn: (id: number) => request<{ emailed: boolean; password?: string }>(`admin/users/${id}/reset`, { method: 'POST' }),
+      mutationFn: (id: number) => request<OneTimeLink>(`admin/users/${id}/reset`, { method: 'POST' }),
       onError,
     }),
     deleteUser: useMutation({

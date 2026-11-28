@@ -47,85 +47,111 @@ func TestLinkedMembers(t *testing.T) {
 		}
 		return raw
 	}
-	register := func(email string) *session {
-		jar, _ := cookiejar.New(nil)
-		s := &session{c: &http.Client{Jar: jar}}
-		do(s, "POST", "/api/register", `{"email":"`+email+`","password":"test-password"}`, 200)
+	visitor := func() *session { jar, _ := cookiejar.New(nil); return &session{c: &http.Client{Jar: jar}} }
+	register := func(email, invite string, want int) *session {
+		s := visitor()
+		do(s, "POST", "/api/register", `{"email":"`+email+`","password":"test-password","invite":"`+invite+`"}`, want)
 		return s
 	}
-	type shared struct {
-		Invites []invite
-		Shared  []sharedLedger
-	}
-	view := func(s *session) shared {
-		var out shared
+	shared := func(s *session) []sharedLedger {
+		var out []sharedLedger
 		if err := json.Unmarshal(do(s, "GET", "/api/me/split/shared", "", 200), &out); err != nil {
 			t.Fatal(err)
 		}
 		return out
 	}
+	type issued struct {
+		linkState
+		Emailed   bool
+		Path, URL string
+	}
+	var ownerSession *session
+	link := func(body string) issued {
+		t.Helper()
+		var out issued
+		raw := do(ownerSession, "PUT", "/api/me/split/links/gf", body, 200)
+		if err := json.Unmarshal(raw, &out); err != nil || !strings.HasPrefix(out.Path, "/invite/") || out.Expires == 0 {
+			t.Fatalf("invite %s", raw)
+		}
+		return out
+	}
 
-	owner := register("owner@example.test")
+	ownerSession = register("owner@example.test", "", 200) // the first account may always sign up
 	w := sampleWallet()
 	w.Expenses[0].Ref = "sms-secret"
 	w.Expenses = append(w.Expenses, Expense{ID: "mine", CardID: "icbc", Name: "自己的消费", Date: "2026-11-22", From: "CNY", To: "CNY", Original: 100, Settled: 100, Rate: "1", RateDate: "2026-11-22", Source: "same"})
-	do(owner, "PUT", "/api/me/wallet", `{"data":`+mustJSON(t, w)+`}`, 200)
+	do(ownerSession, "PUT", "/api/me/wallet", `{"data":`+mustJSON(t, w)+`}`, 200)
 
-	do(owner, "PUT", "/api/me/split/links/gf", `{"email":"owner@example.test"}`, 400)
-	do(owner, "PUT", "/api/me/split/links/nobody", `{"email":"gf@example.test"}`, 404)
-	do(owner, "PUT", "/api/me/split/links/gf", `{"email":"not an email"}`, 400)
-	do(owner, "PUT", "/api/me/split/links/gf", `{"email":" GF@Example.test "}`, 200) // works before she registers
-
-	stranger := register("other@example.test")
-	if v := view(stranger); len(v.Invites)+len(v.Shared) != 0 {
-		t.Fatal("invite leaked to another account")
+	do(ownerSession, "PUT", "/api/me/split/links/gf", `{"email":"owner@example.test"}`, 400)
+	do(ownerSession, "PUT", "/api/me/split/links/nobody", `{"email":""}`, 404)
+	do(ownerSession, "PUT", "/api/me/split/links/gf", `{"email":"not an email"}`, 400)
+	first := link(`{"email":" GF@Example.test "}`)
+	if first.Email != "gf@example.test" || first.Emailed || first.URL != "" { // no mail and no site address in this test
+		t.Fatalf("first invite %+v", first)
 	}
-	do(stranger, "POST", "/api/me/split/shared/1/accept", "", 404)
+	token := strings.TrimPrefix(first.Path, "/invite/")
 
-	gf := register("gf@example.test")
-	v := view(gf)
-	if len(v.Invites) != 1 || v.Invites[0].Owner != "owner@example.test" || v.Invites[0].Person.Name != "女朋友" || len(v.Shared) != 0 {
-		t.Fatalf("pending view %+v", v)
+	// Holding the link is what counts; an email address alone opens nothing.
+	register("gf@example.test", "", 403)
+	var info invite
+	if err := json.Unmarshal(do(visitor(), "GET", "/api/invites/"+token, "", 200), &info); err != nil || info.Owner != "owner@example.test" || info.Person.Name != "女朋友" {
+		t.Fatalf("invite info %+v %v", info, err)
 	}
-	do(gf, "POST", "/api/me/split/shared/1/accept", "", 200)
-	do(gf, "POST", "/api/me/split/shared/1/accept", "", 404)
-	v = view(gf)
-	if len(v.Invites) != 0 || len(v.Shared) != 1 {
+	do(visitor(), "GET", "/api/invites/not-a-token", "", 404)
+	do(ownerSession, "POST", "/api/invites/"+token+"/accept", "", 400)
+
+	// A new link replaces the old one.
+	second := link(`{"email":""}`)
+	do(visitor(), "GET", "/api/invites/"+token, "", 404)
+	register("gf@example.test", token, 403)
+	token = strings.TrimPrefix(second.Path, "/invite/")
+
+	gf := register("gf@example.test", token, 200) // the invite lets her sign up while registration is closed
+	if len(shared(gf)) != 0 {
+		t.Fatal("ledger visible before accepting")
+	}
+	do(gf, "POST", "/api/invites/"+token+"/accept", "", 200)
+	do(gf, "POST", "/api/invites/"+token+"/accept", "", 404)
+	register("other@example.test", token, 403) // a used link opens nothing either
+	v := shared(gf)
+	if len(v) != 1 {
 		t.Fatalf("accepted view %+v", v)
 	}
-	ledger := v.Shared[0]
+	ledger := v[0]
 	if len(ledger.Expenses) != 1 || ledger.Expenses[0].ID != "e1" || ledger.Expenses[0].Ref != "" || len(ledger.Expenses[0].Shares) != 1 || len(ledger.Settlements) != 1 {
 		t.Fatalf("projected ledger %+v", ledger)
 	}
 	if raw := string(do(gf, "GET", "/api/me/split/shared", "", 200)); strings.Contains(raw, "8888") || strings.Contains(raw, "sms-secret") || strings.Contains(raw, "自己的消费") {
 		t.Fatal("member view exposes data beyond their shares")
 	}
-	if raw := string(do(owner, "GET", "/api/me/split/links", "", 200)); !strings.Contains(raw, `"accepted":true`) || !strings.Contains(raw, "gf@example.test") {
-		t.Fatalf("owner links %s", raw)
+	var links []linkState
+	if err := json.Unmarshal(do(ownerSession, "GET", "/api/me/split/links", "", 200), &links); err != nil || len(links) != 1 || !links[0].Accepted || links[0].Member != "gf@example.test" || links[0].Expires != 0 {
+		t.Fatalf("owner links %+v %v", links, err)
 	}
 
 	// Removing the person from the owner's wallet ends the link.
 	w.Split.People, w.Split.Settlements = []Person{}, []Settlement{}
 	w.Expenses[0].Shares = nil
-	do(owner, "PUT", "/api/me/wallet", `{"data":`+mustJSON(t, w)+`}`, 200)
-	if v := view(gf); len(v.Shared) != 0 {
+	do(ownerSession, "PUT", "/api/me/wallet", `{"data":`+mustJSON(t, w)+`}`, 200)
+	if len(shared(gf)) != 0 {
 		t.Fatal("link survived removing the person")
 	}
-	if raw := string(do(owner, "GET", "/api/me/split/links", "", 200)); raw != "[]\n" {
+	if raw := string(do(ownerSession, "GET", "/api/me/split/links", "", 200)); raw != "[]\n" {
 		t.Fatalf("links not pruned: %s", raw)
 	}
 
 	// Either side can end a link.
 	w = sampleWallet()
-	do(owner, "PUT", "/api/me/wallet", `{"data":`+mustJSON(t, w)+`}`, 200)
-	do(owner, "PUT", "/api/me/split/links/gf", `{"email":"gf@example.test"}`, 200)
-	id := view(gf).Invites[0].ID
-	do(gf, "POST", "/api/me/split/shared/"+strconv.FormatInt(id, 10)+"/accept", "", 200)
-	do(stranger, "DELETE", "/api/me/split/shared/"+strconv.FormatInt(id, 10), "", 404)
-	do(gf, "DELETE", "/api/me/split/shared/"+strconv.FormatInt(id, 10), "", 200)
-	do(owner, "PUT", "/api/me/split/links/gf", `{"email":"gf@example.test"}`, 200)
-	do(owner, "DELETE", "/api/me/split/links/gf", "", 200)
-	if v := view(gf); len(v.Invites)+len(v.Shared) != 0 {
-		t.Fatal("unlinked invite still visible")
+	do(ownerSession, "PUT", "/api/me/wallet", `{"data":`+mustJSON(t, w)+`}`, 200)
+	token = strings.TrimPrefix(link(`{"email":""}`).Path, "/invite/")
+	do(gf, "POST", "/api/invites/"+token+"/accept", "", 200)
+	id := strconv.FormatInt(shared(gf)[0].ID, 10)
+	do(ownerSession, "DELETE", "/api/me/split/shared/"+id, "", 404) // only the member can leave this way
+	do(gf, "DELETE", "/api/me/split/shared/"+id, "", 200)
+	token = strings.TrimPrefix(link(`{"email":""}`).Path, "/invite/")
+	do(gf, "POST", "/api/invites/"+token+"/accept", "", 200)
+	do(ownerSession, "DELETE", "/api/me/split/links/gf", "", 200)
+	if len(shared(gf)) != 0 {
+		t.Fatal("unlinked ledger still visible")
 	}
 }

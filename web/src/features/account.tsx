@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { useAccountActions } from '@/lib/api'
+import { useAccount, useAccountActions } from '@/lib/api'
 
 export function ChangePassword() {
   const { changePassword } = useAccountActions()
@@ -72,6 +72,7 @@ export function ChangePassword() {
 
 export function DeleteAccount() {
   const { deleteAccount } = useAccountActions()
+  const admin = useAccount().data?.admin
   const [open, setOpen] = useState(false)
   const [password, setPassword] = useState('')
   return (
@@ -100,6 +101,7 @@ export function DeleteAccount() {
               <DialogTitle>删除账户</DialogTitle>
               <DialogDescription>
                 会永久删除你的卡片、账单、消费、权益、模板、API 密钥和分账关联，无法恢复。需要备份的话，先在上面导出卡包。
+                {admin && ' 你是管理员：如果这是站点上唯一的账户，删除后站点会回到初始状态，下一个打开网站的人可以创建管理员账户。'}
               </DialogDescription>
             </DialogHeader>
             <Field>

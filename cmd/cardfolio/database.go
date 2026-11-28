@@ -33,7 +33,9 @@ CREATE INDEX IF NOT EXISTS split_links_member ON split_links(member_id);
 CREATE TABLE IF NOT EXISTS admins (user_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS password_resets (
-  token BLOB PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, expires INTEGER NOT NULL);`
+  token BLOB PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS split_invites (
+  token BLOB PRIMARY KEY, link_id INTEGER NOT NULL UNIQUE REFERENCES split_links(id) ON DELETE CASCADE, expires INTEGER NOT NULL);`
 
 func openDB(path string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

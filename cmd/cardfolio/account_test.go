@@ -16,6 +16,7 @@ func TestPasswordAndDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	openRegistration(t, db)
 	srv := httptest.NewServer(server{db: db}.handler())
 	defer srv.Close()
 	client := func() *http.Client { jar, _ := cookiejar.New(nil); return &http.Client{Jar: jar} }
@@ -72,7 +73,7 @@ func TestPasswordAndDeletion(t *testing.T) {
 	call(laptop, "/api/register", creds, 200) // the email can be registered again
 }
 
-func TestResetPassword(t *testing.T) {
+func TestResetLinkCommand(t *testing.T) {
 	db, err := openDB(filepath.Join(t.TempDir(), "reset.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -93,17 +94,25 @@ func TestResetPassword(t *testing.T) {
 	if post("/api/register", `{"email":"me@example.test","password":"forgotten"}`) != 200 {
 		t.Fatal("register")
 	}
-	if _, err = resetPassword(db, "nobody@example.test"); err == nil {
-		t.Fatal("unknown account reset")
+	if _, err = resetLink(db, "nobody@example.test"); err == nil {
+		t.Fatal("link for an unknown account")
 	}
-	temp, err := resetPassword(db, " ME@example.test ")
-	if err != nil || len(temp) < 8 {
-		t.Fatalf("reset: %q %v", temp, err)
+	link, err := resetLink(db, " ME@example.test ")
+	if err != nil || !strings.HasPrefix(link, "<站点地址>/reset/") {
+		t.Fatalf("link without a site address: %q %v", link, err)
 	}
-	if res, _ := c.Get(srv.URL + "/api/me/wallet"); res.StatusCode != 401 {
-		t.Fatal("old session survived the reset")
+	if post("/api/password/reset", `{"token":"`+strings.TrimPrefix(link, "<站点地址>/reset/")+`","password":"remembered"}`) != 200 {
+		t.Fatal("link does not reset the password")
 	}
-	if post("/api/login", `{"email":"me@example.test","password":"forgotten"}`) != 401 || post("/api/login", `{"email":"me@example.test","password":"`+temp+`"}`) != 200 {
-		t.Fatal("temporary password does not replace the old one")
+	if post("/api/login", `{"email":"me@example.test","password":"forgotten"}`) != 401 || post("/api/login", `{"email":"me@example.test","password":"remembered"}`) != 200 {
+		t.Fatal("new password not in effect")
+	}
+	cfg := defaultSettings()
+	cfg.SiteURL = "https://cards.example.test"
+	if err = (server{db: db}).saveSettings(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if link, err = resetLink(db, "me@example.test"); err != nil || !strings.HasPrefix(link, "https://cards.example.test/reset/") {
+		t.Fatalf("link with a site address: %q %v", link, err)
 	}
 }

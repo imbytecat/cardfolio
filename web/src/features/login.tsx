@@ -38,9 +38,9 @@ function ForgotForm({ email: initial, onBack }: { email: string; onBack: () => v
         <Spinner className="text-muted-foreground" />
       ) : !config.data?.mail ? (
         <div className="space-y-3 rounded-2xl bg-muted/60 p-4 text-sm leading-relaxed text-muted-foreground">
-          <p>请联系管理员，在“管理”页为你重置密码，你会拿到一个临时密码；登录后到“设置”里改成新密码。</p>
+          <p>请联系管理员，在管理后台为你生成重置链接，打开链接设置新密码。</p>
           <p>
-            管理员自己忘了密码，可以在服务器上运行 <code className="font-mono text-xs text-foreground">cardfolio reset-password 邮箱</code>。
+            管理员自己忘了密码，可以在服务器上运行 <code className="font-mono text-xs text-foreground">cardfolio reset-password 邮箱</code>，打开它给出的链接。
           </p>
         </div>
       ) : forgot.isSuccess ? (
@@ -78,32 +78,41 @@ function ForgotForm({ email: initial, onBack }: { email: string; onBack: () => v
   )
 }
 
-function SignInForm({ onForgot }: { onForgot: (email: string) => void }) {
-  const [mode, setMode] = useState<'login' | 'register'>('login')
-  const { signIn } = useAuth()
+/**
+ * Sign in or sign up. `setup` creates the very first account (the administrator); `invite` carries a
+ * split invite token, which allows signing up while public registration is closed.
+ */
+export function SignInForm({ onForgot, setup, invite }: { onForgot?: (email: string) => void; setup?: boolean; invite?: string }) {
   const config = usePublicConfig()
+  const canRegister = !!invite || !!config.data?.registration
+  const [chosen, setMode] = useState<'login' | 'register'>('login')
+  const mode = setup ? 'register' : canRegister ? chosen : 'login'
+  const { signIn } = useAuth()
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { email: '', password: '' } })
-  const submit = form.handleSubmit((v) => signIn.mutate({ mode, ...v }))
+  const submit = form.handleSubmit((v) => signIn.mutate({ mode, ...v, invite }))
   return (
     <form onSubmit={submit} className="w-full max-w-sm space-y-6" noValidate>
-      <div className="space-y-1.5">
-        <h1 className="text-2xl font-semibold tracking-tight">{mode === 'login' ? '欢迎回来' : '创建账户'}</h1>
-        <p className="text-sm text-muted-foreground">管理信用卡、账单、年费和每一项权益。</p>
-      </div>
-      <Tabs
-        value={mode}
-        onValueChange={(v) => {
-          setMode(v as typeof mode)
-          signIn.reset()
-        }}
-      >
-        <TabsList className="w-full">
-          <TabsTrigger value="login">登录</TabsTrigger>
-          <TabsTrigger value="register">注册</TabsTrigger>
-        </TabsList>
-      </Tabs>
-      {mode === 'register' && config.data?.registration === false && (
-        <p className="-mt-2 rounded-2xl bg-muted/60 p-3 text-xs leading-relaxed text-muted-foreground">本站已关闭公开注册，只有收到分账邀请的邮箱可以注册。</p>
+      {!invite && (
+        <div className="space-y-1.5">
+          <h1 className="text-2xl font-semibold tracking-tight">{setup ? '创建管理员账户' : mode === 'login' ? '欢迎回来' : '创建账户'}</h1>
+          <p className="text-sm text-muted-foreground">
+            {setup ? '这是这个站点的第一个账户，会成为管理员。之后可以在管理后台添加其他人。' : '管理信用卡、账单、年费和每一项权益。'}
+          </p>
+        </div>
+      )}
+      {!setup && canRegister && (
+        <Tabs
+          value={mode}
+          onValueChange={(v) => {
+            setMode(v as typeof mode)
+            signIn.reset()
+          }}
+        >
+          <TabsList className="w-full">
+            <TabsTrigger value="login">登录</TabsTrigger>
+            <TabsTrigger value="register">注册</TabsTrigger>
+          </TabsList>
+        </Tabs>
       )}
       <FieldGroup>
         <Field data-invalid={!!form.formState.errors.email}>
@@ -114,7 +123,7 @@ function SignInForm({ onForgot }: { onForgot: (email: string) => void }) {
         <Field data-invalid={!!form.formState.errors.password}>
           <div className="flex items-center justify-between">
             <FieldLabel htmlFor="password">密码</FieldLabel>
-            {mode === 'login' && (
+            {mode === 'login' && onForgot && (
               <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => onForgot(form.getValues('email'))}>
                 忘记密码？
               </button>
@@ -133,8 +142,11 @@ function SignInForm({ onForgot }: { onForgot: (email: string) => void }) {
       {signIn.error && <p className="text-sm text-destructive">{signIn.error.message}</p>}
       <Button type="submit" size="lg" className="w-full" disabled={signIn.isPending}>
         {signIn.isPending && <Spinner />}
-        {mode === 'login' ? '登录' : '注册并登录'}
+        {setup ? '创建并登录' : mode === 'login' ? '登录' : '注册并登录'}
       </Button>
+      {!setup && !canRegister && config.data && (
+        <p className="text-center text-xs text-muted-foreground">没有账户？请向管理员索取，或打开收到的分账邀请链接。</p>
+      )}
     </form>
   )
 }
@@ -169,10 +181,19 @@ export function AuthFrame({ children }: { children: ReactNode }) {
 }
 
 export function LoginPage() {
+  const config = usePublicConfig()
   const [forgot, setForgot] = useState<string | null>(null)
   return (
     <AuthFrame>
-      {forgot === null ? <SignInForm onForgot={setForgot} /> : <ForgotForm email={forgot} onBack={() => setForgot(null)} />}
+      {config.isPending ? (
+        <Spinner className="size-6 text-muted-foreground" />
+      ) : config.data?.setup ? (
+        <SignInForm setup />
+      ) : forgot === null ? (
+        <SignInForm onForgot={setForgot} />
+      ) : (
+        <ForgotForm email={forgot} onBack={() => setForgot(null)} />
+      )}
     </AuthFrame>
   )
 }

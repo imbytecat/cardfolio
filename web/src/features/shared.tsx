@@ -13,37 +13,6 @@ import { cn } from '@/lib/utils'
 /** The split helpers work on anything shaped like a wallet's expenses and split ledger. */
 const asWallet = (view: SharedLedger) => ({ expenses: view.expenses, split: { enabled: true, people: [view.person], settlements: view.settlements } })
 
-/** Invites from other accounts that want to show you what you owe them. */
-export function InviteList() {
-  const shared = useSharedWithMe()
-  const { accept, leave } = useLinkActions()
-  const invites = shared.data?.invites ?? []
-  if (!invites.length) return null
-  return (
-    <div className="space-y-3">
-      {invites.map((i) => (
-        <Panel key={i.id} className="flex flex-col gap-3 p-4 ring-info/30 sm:flex-row sm:items-center">
-          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-info/10 text-info">
-            <HandCoins className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1 text-sm">
-            <p className="font-medium">{i.owner} 邀请你查看分账</p>
-            <p className="text-muted-foreground">TA 把你记作“{i.person.name}”。接受后可以看到 TA 划给你的消费、你的还款和待还金额。</p>
-          </div>
-          <div className="flex gap-2">
-            <Button size="sm" variant="ghost" disabled={leave.isPending} onClick={() => leave.mutate(i.id)}>
-              拒绝
-            </Button>
-            <Button size="sm" disabled={accept.isPending} onClick={() => accept.mutate(i.id)}>
-              接受
-            </Button>
-          </div>
-        </Panel>
-      ))}
-    </div>
-  )
-}
-
 function SharedLedgerCard({ view }: { view: SharedLedger }) {
   const { leave } = useLinkActions()
   const [confirming, setConfirming] = useState(false)
@@ -124,7 +93,7 @@ function SharedLedgerCard({ view }: { view: SharedLedger }) {
 /** Ledgers other accounts share with you, read-only. */
 export function SharedLedgers() {
   const shared = useSharedWithMe()
-  const views = shared.data?.shared ?? []
+  const views = shared.data ?? []
   if (!views.length) return null
   return (
     <Section title="别人记给我的账" description="对方划给你的消费和你的还款，由对方维护，这里只能查看">
@@ -140,7 +109,7 @@ export function SharedLedgers() {
 /** One line per person you still owe, for the overview. */
 export function SharedSummary() {
   const shared = useSharedWithMe()
-  const owing = (shared.data?.shared ?? []).flatMap((v) => {
+  const owing = (shared.data ?? []).flatMap((v) => {
     const left = (balances(asWallet(v)).get(v.person.id) ?? []).filter((b) => b.left > 0)
     return left.length ? [{ id: v.id, owner: v.owner, left }] : []
   })

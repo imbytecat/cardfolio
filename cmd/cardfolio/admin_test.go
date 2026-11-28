@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -98,25 +99,63 @@ func settingsBody(registration bool, password string) string {
 	return fmt.Sprintf(smtpSettings, registration, password)
 }
 
+type issuedLink struct {
+	Emailed   bool
+	Path, URL string
+	MailError string
+	User      adminUser
+}
+
+func linkToken(t *testing.T, l issuedLink, prefix string) string {
+	t.Helper()
+	token, ok := strings.CutPrefix(l.Path, prefix)
+	if !ok || len(token) != 64 {
+		t.Fatalf("no %s link in %+v", prefix, l)
+	}
+	return token
+}
+
 func TestAdministrators(t *testing.T) {
 	call, sent := testSite(t)
 	owner, member, anon := browser(), browser(), browser()
 	type me struct{ Admin bool }
+	type config struct{ Setup, Registration, Mail bool }
+	if c := decode[config](t, call(anon, "GET", "/api/config", "", 200)); !c.Setup || c.Registration || c.Mail {
+		t.Fatalf("fresh config %+v", c)
+	}
 	if !decode[me](t, call(owner, "POST", "/api/register", `{"email":"owner@example.test","password":"owner-password"}`, 200)).Admin {
 		t.Fatal("the first account is not an administrator")
 	}
-	if decode[me](t, call(member, "POST", "/api/register", `{"email":"member@example.test","password":"member-password"}`, 200)).Admin {
-		t.Fatal("the second account became an administrator")
+	if c := decode[config](t, call(anon, "GET", "/api/config", "", 200)); c.Setup || c.Registration {
+		t.Fatalf("config after setup %+v", c)
 	}
-	for _, path := range []string{"/api/admin/users", "/api/admin/settings"} {
+	call(member, "POST", "/api/register", `{"email":"member@example.test","password":"member-password"}`, 403) // closed by default
+
+	// Administrators open accounts. Without email they get a link to pass on, never a password.
+	call(owner, "POST", "/api/admin/users", `{"email":"not-an-email"}`, 400)
+	created := decode[issuedLink](t, call(owner, "POST", "/api/admin/users", `{"email":" Member@Example.test "}`, 200))
+	if created.Emailed || created.URL != "" || created.User.Email != "member@example.test" || created.User.Admin {
+		t.Fatalf("created %+v", created)
+	}
+	call(owner, "POST", "/api/admin/users", `{"email":"member@example.test"}`, 409)
+	users := decode[[]adminUser](t, call(owner, "GET", "/api/admin/users", "", 200))
+	if len(users) != 2 || users[1].LastSeen != 0 || time.Since(time.Unix(users[0].LastSeen, 0)) > time.Minute {
+		t.Fatalf("last sign-in %+v", users)
+	}
+	call(member, "POST", "/api/password/reset", `{"token":"`+linkToken(t, created, "/reset/")+`","password":"member-password"}`, 200)
+	if decode[me](t, call(member, "GET", "/api/me/wallet", "", 200)).Admin {
+		t.Fatal("a created account became an administrator")
+	}
+	if users = decode[[]adminUser](t, call(owner, "GET", "/api/admin/users", "", 200)); users[1].LastSeen == 0 {
+		t.Fatal("sign-in not recorded")
+	}
+
+	for _, path := range []string{"/api/admin/users", "/api/admin/settings", "/api/admin/system", "/api/admin/backup"} {
 		call(member, "GET", path, "", 403)
 		call(anon, "GET", path, "", 401)
 	}
 	call(member, "PUT", "/api/admin/settings", settingsBody(false, "x"), 403)
-	if users := decode[[]adminUser](t, call(owner, "GET", "/api/admin/users", "", 200)); len(users) != 2 || !users[0].Admin || users[1].Admin || users[1].Email != "member@example.test" {
-		t.Fatalf("users %+v", users)
-	}
-	call(member, "GET", "/api/admin/system", "", 403)
+	call(member, "POST", "/api/admin/users", `{"email":"new@example.test"}`, 403)
 	system := decode[struct {
 		Version       string
 		Started       int64
@@ -127,27 +166,20 @@ func TestAdministrators(t *testing.T) {
 		t.Fatalf("system %+v", system)
 	}
 
-	// Administrators open accounts directly; without email the new account gets a temporary password.
-	call(member, "POST", "/api/admin/users", `{"email":"new@example.test"}`, 403)
-	call(owner, "POST", "/api/admin/users", `{"email":"not-an-email"}`, 400)
-	call(owner, "POST", "/api/admin/users", `{"email":"Member@example.test"}`, 409)
-	created := decode[struct {
-		User     adminUser
-		Emailed  bool
-		Password string
-	}](t, call(owner, "POST", "/api/admin/users", `{"email":" New@Example.test "}`, 200))
-	if created.Emailed || len(created.Password) < 8 || created.User.Email != "new@example.test" || created.User.Admin {
-		t.Fatalf("created %+v", created)
+	// A backup is a complete, consistent copy of the database.
+	backup := filepath.Join(t.TempDir(), "backup.db")
+	if err := os.WriteFile(backup, call(owner, "GET", "/api/admin/backup", "", 200), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	users := decode[[]adminUser](t, call(owner, "GET", "/api/admin/users", "", 200))
-	if len(users) != 3 || users[2].LastSeen != 0 || time.Since(time.Unix(users[0].LastSeen, 0)) > time.Minute {
-		t.Fatalf("last sign-in %+v", users)
+	copied, err := openDB(backup)
+	if err != nil {
+		t.Fatal(err)
 	}
-	call(browser(), "POST", "/api/login", `{"email":"new@example.test","password":"`+created.Password+`"}`, 200)
-	if users = decode[[]adminUser](t, call(owner, "GET", "/api/admin/users", "", 200)); users[2].LastSeen == 0 {
-		t.Fatal("sign-in not recorded")
+	var accounts int
+	if err = copied.QueryRow("SELECT count(*) FROM accounts").Scan(&accounts); err != nil || accounts != 2 {
+		t.Fatalf("backup holds %d accounts: %v", accounts, err)
 	}
-	call(owner, "DELETE", "/api/admin/users/3", "", 200)
+	copied.Close()
 
 	// There is always an administrator left.
 	call(owner, "POST", "/api/admin/users/1/role", `{"admin":false}`, 409)
@@ -161,18 +193,16 @@ func TestAdministrators(t *testing.T) {
 	call(owner, "GET", "/api/admin/users", "", 403)
 	call(member, "POST", "/api/admin/users/2/role", `{"admin":false}`, 409)
 
-	// Without email, an administrator reset hands out a temporary password.
+	// Without email, an administrator reset hands back a link; old sessions end once it is used.
 	call(member, "POST", "/api/admin/users/2/reset", "", 400)
-	temp := decode[struct {
-		Emailed  bool
-		Password string
-	}](t, call(member, "POST", "/api/admin/users/1/reset", "", 200))
-	if temp.Emailed || len(temp.Password) < 8 {
-		t.Fatalf("reset without email %+v", temp)
+	reset := decode[issuedLink](t, call(member, "POST", "/api/admin/users/1/reset", "", 200))
+	if reset.Emailed {
+		t.Fatalf("reset without email %+v", reset)
 	}
+	call(owner, "GET", "/api/me/wallet", "", 200)
+	call(anon, "POST", "/api/password/reset", `{"token":"`+linkToken(t, reset, "/reset/")+`","password":"owner-new-password"}`, 200)
 	call(owner, "GET", "/api/me/wallet", "", 401)
-	call(anon, "POST", "/api/login", `{"email":"owner@example.test","password":"owner-password"}`, 401)
-	call(owner, "POST", "/api/login", `{"email":"owner@example.test","password":"`+temp.Password+`"}`, 200)
+	call(owner, "POST", "/api/login", `{"email":"owner@example.test","password":"owner-new-password"}`, 200)
 	call(anon, "POST", "/api/password/forgot", `{"email":"owner@example.test"}`, 503)
 	call(member, "POST", "/api/admin/mail/test", "", 400)
 	quiet(t, sent)
@@ -191,13 +221,12 @@ func TestSettingsAndEmail(t *testing.T) {
 	call, sent := testSite(t)
 	admin, member, anon := browser(), browser(), browser()
 	call(admin, "POST", "/api/register", `{"email":"admin@example.test","password":"admin-password"}`, 200)
-	call(member, "POST", "/api/register", `{"email":"member@example.test","password":"member-password"}`, 200)
-	type config struct{ Registration, Mail bool }
-	if c := decode[config](t, call(anon, "GET", "/api/config", "", 200)); !c.Registration || c.Mail {
+	type config struct{ Setup, Registration, Mail bool }
+	if c := decode[config](t, call(anon, "GET", "/api/config", "", 200)); c.Setup || c.Registration || c.Mail {
 		t.Fatalf("default config %+v", c)
 	}
 	defaults := decode[settingsView](t, call(admin, "GET", "/api/admin/settings", "", 200))
-	if !defaults.Registration || defaults.Mail.SMTPPort != 465 || defaults.Mail.SMTPSecurity != "tls" || defaults.MailReady {
+	if defaults.Registration || defaults.Mail.SMTPPort != 465 || defaults.Mail.SMTPSecurity != "tls" || defaults.MailReady {
 		t.Fatalf("default settings %+v", defaults)
 	}
 
@@ -216,14 +245,15 @@ func TestSettingsAndEmail(t *testing.T) {
 		t.Run(name, func(t *testing.T) { call(admin, "PUT", "/api/admin/settings", body, 400) })
 	}
 
-	saved := call(admin, "PUT", "/api/admin/settings", settingsBody(false, "hunter2-secret"), 200)
+	saved := call(admin, "PUT", "/api/admin/settings", settingsBody(true, "hunter2-secret"), 200)
 	if strings.Contains(string(saved), "hunter2") {
 		t.Fatal("the SMTP password was sent back")
 	}
 	view := decode[settingsView](t, saved)
-	if view.SiteURL != "https://cards.example.test" || view.Registration || !view.SMTPPasswordSet || !view.MailReady || view.Mail.FromName != "卡簿" {
+	if view.SiteURL != "https://cards.example.test" || !view.Registration || !view.SMTPPasswordSet || !view.MailReady || view.Mail.FromName != "卡簿" {
 		t.Fatalf("saved settings %+v", view)
 	}
+	call(member, "POST", "/api/register", `{"email":"member@example.test","password":"member-password"}`, 200) // open now
 	// Saving the form again without the password keeps it.
 	call(admin, "PUT", "/api/admin/settings", settingsBody(false, ""), 200)
 	raw := call(admin, "GET", "/api/admin/settings", "", 200)
@@ -239,25 +269,24 @@ func TestSettingsAndEmail(t *testing.T) {
 		t.Fatalf("test email %+v", m)
 	}
 
-	// Registration is closed, except for emails with a pending split invite.
+	// With registration closed, an emailed invite link still lets its holder sign up.
 	call(anon, "POST", "/api/register", `{"email":"stranger@example.test","password":"stranger-password"}`, 403)
 	call(admin, "PUT", "/api/me/wallet", `{"data":`+mustJSON(t, sampleWallet())+`}`, 200)
-	if raw := call(admin, "PUT", "/api/me/split/links/gf", `{"email":"gf@example.test"}`, 200); !strings.Contains(string(raw), `"emailed":true`) {
-		t.Fatalf("invite %s", raw)
+	sentInvite := decode[issuedLink](t, call(admin, "PUT", "/api/me/split/links/gf", `{"email":"gf@example.test"}`, 200))
+	token := linkToken(t, sentInvite, "/invite/")
+	if !sentInvite.Emailed || sentInvite.URL != "https://cards.example.test/invite/"+token {
+		t.Fatalf("invite %+v", sentInvite)
 	}
 	invite := receive(t, sent)
-	if invite.To != "gf@example.test" || !strings.Contains(invite.Subject, "admin@example.test") || !strings.Contains(invite.Text, "女朋友") || !strings.Contains(invite.Text, "https://cards.example.test") {
+	if invite.To != "gf@example.test" || !strings.Contains(invite.Subject, "admin@example.test") || !strings.Contains(invite.Text, "女朋友") || !strings.Contains(invite.Text, sentInvite.URL) {
 		t.Fatalf("invite email %+v", invite)
 	}
-	if raw := call(admin, "PUT", "/api/me/split/links/gf", `{"email":"gf@example.test"}`, 200); !strings.Contains(string(raw), `"emailed":false`) {
-		t.Fatalf("repeated invite %s", raw)
-	}
-	quiet(t, sent)
-	call(browser(), "POST", "/api/register", `{"email":"gf@example.test","password":"gf-password"}`, 200)
+	call(browser(), "POST", "/api/register", `{"email":"gf@example.test","password":"gf-password"}`, 403)
+	call(browser(), "POST", "/api/register", `{"email":"gf@example.test","password":"gf-password","invite":"`+token+`"}`, 200)
 
 	// Forgotten passwords: same answer for every address, one email per minute per account.
 	call(anon, "POST", "/api/password/forgot", `{"email":" Member@Example.test "}`, 200)
-	token := resetToken(t, receive(t, sent))
+	token = resetToken(t, receive(t, sent))
 	call(anon, "POST", "/api/password/forgot", `{"email":"member@example.test"}`, 200)
 	call(anon, "POST", "/api/password/forgot", `{"email":"nobody@example.test"}`, 200)
 	quiet(t, sent)
@@ -273,12 +302,9 @@ func TestSettingsAndEmail(t *testing.T) {
 	call(browser(), "POST", "/api/login", `{"email":"member@example.test","password":"member-new-password"}`, 200)
 
 	// A new account gets a three-day link to set its password; asking for a reset right away still works.
-	created := decode[struct {
-		Emailed  bool
-		Password string
-	}](t, call(admin, "POST", "/api/admin/users", `{"email":"new@example.test"}`, 200))
-	if !created.Emailed || created.Password != "" {
-		t.Fatalf("created with email %+v", created)
+	created := decode[issuedLink](t, call(admin, "POST", "/api/admin/users", `{"email":"new@example.test"}`, 200))
+	if !created.Emailed || created.Path != "" || created.URL != "" {
+		t.Fatalf("created with email %+v", created) // the administrator never sees the link when it was emailed
 	}
 	welcome := receive(t, sent)
 	if welcome.To != "new@example.test" || !strings.Contains(welcome.Text, "admin@example.test") || !strings.Contains(welcome.Text, "3 天") {
@@ -291,10 +317,10 @@ func TestSettingsAndEmail(t *testing.T) {
 	call(browser(), "POST", "/api/password/reset", `{"token":"`+second+`","password":"new-user-password"}`, 200)
 
 	// With email, an administrator reset sends a link instead of showing a password.
-	if raw := call(admin, "POST", "/api/admin/users/2/reset", "", 200); !strings.Contains(string(raw), `"emailed":true`) || strings.Contains(string(raw), "password") {
+	if raw := call(admin, "POST", "/api/admin/users/2/reset", "", 200); !strings.Contains(string(raw), `"emailed":true`) || strings.Contains(string(raw), "/reset/") {
 		t.Fatalf("admin reset %s", raw)
 	}
-	if m := receive(t, sent); m.To != "member@example.test" || resetToken(t, m) == token {
+	if m := receive(t, sent); m.To != "member@example.test" || resetToken(t, m) == token || !strings.Contains(m.Text, "24 小时") {
 		t.Fatalf("admin reset email %+v", m)
 	}
 }

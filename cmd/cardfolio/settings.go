@@ -29,15 +29,25 @@ type MailSettings struct {
 }
 
 type Settings struct {
-	// SiteURL is the public address used in email links. It is never taken from request
+	// SiteURL is the public address used in links. It is never taken from request
 	// headers, so a forged Host cannot redirect password reset links.
-	SiteURL      string       `json:"siteURL"`
+	SiteURL string `json:"siteURL"`
+	// Registration opens sign-up to anyone. It is off by default: after the first account,
+	// people join through an account an administrator creates or a split invite link.
 	Registration bool         `json:"registration"`
 	Mail         MailSettings `json:"mail"`
 }
 
 func defaultSettings() Settings {
-	return Settings{Registration: true, Mail: MailSettings{SMTPPort: 465, SMTPSecurity: "tls"}}
+	return Settings{Mail: MailSettings{SMTPPort: 465, SMTPSecurity: "tls"}}
+}
+
+// link turns a path into an absolute URL on the site address, or "" while that is unset.
+func (c Settings) link(path string) string {
+	if c.SiteURL == "" {
+		return ""
+	}
+	return c.SiteURL + path
 }
 
 func (s server) settings() (Settings, error) {
@@ -76,13 +86,19 @@ func (c Settings) mailReady() bool {
 	return false
 }
 
+// publicConfig tells the sign-in page what to offer. Setup means there is no account yet:
+// the page then creates the first one, which becomes the administrator.
 func (s server) publicConfig(w http.ResponseWriter, _ *http.Request) {
 	cfg, err := s.settings()
+	var setup bool
+	if err == nil {
+		err = s.db.QueryRow("SELECT NOT EXISTS(SELECT 1 FROM accounts)").Scan(&setup)
+	}
 	if err != nil {
 		internal(w, err)
 		return
 	}
-	reply(w, 200, map[string]bool{"registration": cfg.Registration, "mail": cfg.mailReady()})
+	reply(w, 200, map[string]bool{"setup": setup, "registration": cfg.Registration, "mail": cfg.mailReady()})
 }
 
 type settingsView struct {

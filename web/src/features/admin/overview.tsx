@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { formatDistanceToNowStrict } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
-import { CircleCheck, CreditCard, Info, Mail, TriangleAlert, UserCheck, Users, type LucideIcon } from 'lucide-react'
+import { CircleCheck, CreditCard, Download, Info, Mail, TriangleAlert, UserCheck, Users, type LucideIcon } from 'lucide-react'
 import { PageHeader, Panel, Section } from '@/components/page'
 import { Button } from '@/components/ui/button'
 import { useAdminSystem, useAdminUsers, useSiteSettings, type AdminSystem, type SiteSettingsView } from '@/lib/api'
@@ -53,8 +53,8 @@ function checks(settings: SiteSettingsView, system: AdminSystem): Check[] {
   )
   list.push(
     settings.registration
-      ? { tone: 'info', title: '开放注册', text: '知道网址的人都能注册。只给自己和家人用的话，可以关闭注册，在「用户」里直接新建账户。', to: '/admin/site', action: '去设置' }
-      : { tone: 'ok', title: '已关闭公开注册', text: '新账户由管理员创建，或通过分账邀请注册。', to: '/admin/users', action: '新建用户' },
+      ? { tone: 'warn', title: '开放注册中', text: '知道网址的人都能注册。只给自己和家人用的话，建议关闭，在「用户」里新建账户。', to: '/admin/site', action: '去设置' }
+      : { tone: 'ok', title: '公开注册已关闭', text: '新账户由管理员创建，或通过分账邀请链接注册。', to: '/admin/users', action: '新建用户' },
   )
   return list
 }
@@ -121,7 +121,16 @@ export function AdminOverviewPage() {
           </Section>
         )}
         {system.data && (
-          <Section title="系统" description="数据都在这一个 SQLite 文件里，请定期备份。">
+          <Section
+            title="系统"
+            description="所有数据都在一个 SQLite 文件里。备份是一致性快照，包含所有用户的数据和邮件设置，请妥善保管。"
+            action={
+              <Button size="sm" variant="outline" render={<a href="/api/admin/backup" download />}>
+                <Download />
+                下载备份
+              </Button>
+            }
+          >
             <Panel className="divide-y overflow-hidden">
               <Row label="版本">{system.data.version}</Row>
               <Row label="已运行">{formatDistanceToNowStrict(new Date(system.data.started * 1000), { locale: zhCN })}</Row>

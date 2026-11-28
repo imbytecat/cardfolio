@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,6 +12,16 @@ import (
 	"testing"
 )
 
+// openRegistration turns on public sign-up, which is off by default, so a test can register several accounts.
+func openRegistration(t *testing.T, db *sql.DB) {
+	t.Helper()
+	cfg := defaultSettings()
+	cfg.Registration = true
+	if err := (server{db: db}).saveSettings(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWalletSync(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "wallet.db")
 	db, err := openDB(path)
@@ -18,6 +29,7 @@ func TestWalletSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	openRegistration(t, db)
 	s := httptest.NewServer((server{db: db}).handler())
 	defer s.Close()
 	client := func() *http.Client { jar, _ := cookiejar.New(nil); return &http.Client{Jar: jar} }

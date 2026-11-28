@@ -65,7 +65,7 @@ function Registration({ saved }: { saved: SiteSettingsView }) {
       <Panel className="flex items-center justify-between gap-4 px-5 py-4">
         <div className="min-w-0">
           <p className="text-sm font-medium">开放注册</p>
-          <p className="text-xs text-muted-foreground">关闭后只有收到分账邀请的邮箱可以注册，管理员也可以在「用户」里直接新建账户；已有账户不受影响。</p>
+          <p className="text-xs text-muted-foreground">默认关闭。关闭时，其他人通过管理员在「用户」里新建的账户，或分账邀请链接加入；已有账户不受影响。</p>
         </div>
         <Switch
           aria-label="开放注册"

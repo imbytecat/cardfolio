@@ -3,10 +3,8 @@ package main
 import (
 	"cardfolio/web"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -113,7 +111,8 @@ func (s server) setCookie(w http.ResponseWriter, r *http.Request, value string, 
 }
 func (s server) auth(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	var input struct{ Email, Password string }
+	// Invite is a split invite token; it lets its holder sign up while registration is closed.
+	var input struct{ Email, Password, Invite string }
 	if !readBody(w, r, &input) {
 		return
 	}
@@ -125,8 +124,8 @@ func (s server) auth(w http.ResponseWriter, r *http.Request) {
 	}
 	a := account{Email: email}
 	registering := r.URL.Path == "/api/register"
-	if registering && !s.mayRegister(email) {
-		fail(w, 403, "注册未开放，请联系管理员")
+	if registering && !s.mayRegister(input.Invite) {
+		fail(w, 403, "注册未开放，请向管理员要账户，或使用收到的邀请链接注册")
 		return
 	}
 	var password []byte
@@ -194,16 +193,13 @@ const sessionTTL = 30 * 24 * 60 * 60
 
 // finishSignIn opens a session inside tx, commits, sets the cookie and replies with the account.
 func (s server) finishSignIn(w http.ResponseWriter, r *http.Request, tx *sql.Tx, a account) {
-	var key [32]byte
-	rand.Read(key[:])
-	token := hex.EncodeToString(key[:])
-	hash := sha256.Sum256([]byte(token))
+	token, hash := newToken()
 	now := time.Now().Unix()
 	if _, err := tx.Exec("DELETE FROM sessions WHERE expires<=? OR token=?", now, sessionHash(r)); err != nil {
 		internal(w, err)
 		return
 	}
-	if _, err := tx.Exec("INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)", hash[:], a.ID, now+sessionTTL); err != nil {
+	if _, err := tx.Exec("INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)", hash, a.ID, now+sessionTTL); err != nil {
 		internal(w, err)
 		return
 	}
@@ -219,15 +215,21 @@ func (s server) finishSignIn(w http.ResponseWriter, r *http.Request, tx *sql.Tx,
 	s.envelope(w, a)
 }
 
-// mayRegister allows sign-ups while registration is open, and always for emails with a pending split invite.
-func (s server) mayRegister(email string) bool {
+// mayRegister allows sign-up for the very first account, while registration is open, and for holders of a live invite link.
+func (s server) mayRegister(invite string) bool {
 	cfg, err := s.settings()
 	if err == nil && cfg.Registration {
 		return true
 	}
-	// With no accounts left nobody could reopen registration, so the first sign-up is always allowed.
-	var allowed bool
-	return s.db.QueryRow("SELECT NOT EXISTS(SELECT 1 FROM accounts) OR EXISTS(SELECT 1 FROM split_links WHERE email=? AND member_id IS NULL)", email).Scan(&allowed) == nil && allowed
+	var none bool
+	if s.db.QueryRow("SELECT NOT EXISTS(SELECT 1 FROM accounts)").Scan(&none) == nil && none {
+		return true
+	}
+	if invite == "" {
+		return false
+	}
+	_, _, _, err = s.pendingInvite(invite)
+	return err == nil
 }
 
 func (s server) save(w http.ResponseWriter, r *http.Request) {
@@ -308,6 +310,7 @@ func (s server) handler() http.Handler {
 	api.Handle("POST /api/password/forgot", sensitive(http.HandlerFunc(s.forgotPassword)))
 	api.Handle("POST /api/password/reset", sensitive(http.HandlerFunc(s.resetWithToken)))
 	api.HandleFunc("GET /api/admin/system", s.admin(s.adminSystem))
+	api.Handle("GET /api/admin/backup", sensitive(s.admin(s.adminBackup)))
 	api.HandleFunc("GET /api/admin/users", s.admin(s.adminUsers))
 	api.Handle("POST /api/admin/users", sensitive(s.admin(s.createUser)))
 	api.HandleFunc("POST /api/admin/users/{id}/role", s.admin(s.setRole))
@@ -323,8 +326,9 @@ func (s server) handler() http.Handler {
 	api.Handle("PUT /api/me/split/links/{person}", sensitive(http.HandlerFunc(s.inviteMember)))
 	api.HandleFunc("DELETE /api/me/split/links/{person}", s.unlinkMember)
 	api.HandleFunc("GET /api/me/split/shared", s.sharedWithMe)
-	api.HandleFunc("POST /api/me/split/shared/{id}/accept", s.acceptInvite)
 	api.HandleFunc("DELETE /api/me/split/shared/{id}", s.leaveShared)
+	api.Handle("GET /api/invites/{token}", sensitive(http.HandlerFunc(s.inviteInfo)))
+	api.Handle("POST /api/invites/{token}/accept", sensitive(http.HandlerFunc(s.acceptInvite)))
 	external := limit(120, "请求过于频繁，请稍后再试")
 	api.Handle("GET /api/v1/cards", external(s.keyed(s.apiCards)))
 	api.Handle("GET /api/v1/expenses", external(s.keyed(s.apiExpenses)))
@@ -377,7 +381,7 @@ var version = "dev"
 
 const usage = `用法：
   cardfolio                          启动服务
-  cardfolio reset-password <邮箱>    生成临时密码，并让该账户所有设备下线
+  cardfolio reset-password <邮箱>    生成 1 小时内有效的重置链接
   cardfolio make-admin <邮箱>        把账户设为管理员
   cardfolio -version                 显示版本
 `
@@ -414,11 +418,11 @@ func main() {
 			fmt.Printf("%s 已是管理员。\n", email)
 			return
 		}
-		password, err := resetPassword(db, email)
+		link, err := resetLink(db, email)
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("已重置 %s 的密码，临时密码：%s\n请登录后在“设置”里修改。\n", email, password)
+		fmt.Printf("在浏览器打开下面的链接，为 %s 设置新密码（1 小时内有效，只能使用一次；设置后其他设备会退出登录）：\n%s\n", email, link)
 		return
 	}
 	addr := os.Getenv("CARDFOLIO_ADDR")

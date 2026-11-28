@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Ellipsis, KeyRound, Search, ShieldCheck, ShieldOff, Trash2, TriangleAlert, UserPlus } from 'lucide-react'
+import { Ellipsis, KeyRound, Search, ShieldCheck, ShieldOff, Trash2, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { z } from 'zod'
-import { CopyButton } from '@/components/copy-button'
+import { OneTimeLinkBox } from '@/components/one-time-link'
 import { PageHeader, Panel, ToneBadge } from '@/components/page'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
@@ -16,43 +16,25 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Spinner } from '@/components/ui/spinner'
-import { useAccount, useAdminActions, useAdminUsers, useSiteSettings, type AdminUser } from '@/lib/api'
+import { linkURL, useAccount, useAdminActions, useAdminUsers, useSiteSettings, type AdminUser, type OneTimeLink } from '@/lib/api'
 import { relativeDays, toISO } from '@/lib/dates'
-
-/** A one-time password the administrator passes on; the server never shows it again. */
-function TemporaryPassword({ email, password, note }: { email: string; password: string; note?: string }) {
-  return (
-    <div className="space-y-3">
-      <p className="flex items-start gap-1.5 text-sm text-warning">
-        <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-        <span>
-          {note && <>{note} </>}临时密码只显示这一次。请转告 {email}，登录后到“设置”里改成新密码。
-        </span>
-      </p>
-      <div className="flex items-center gap-2 rounded-xl bg-muted px-3 py-2.5">
-        <code className="min-w-0 flex-1 font-mono text-sm break-all select-all">{password}</code>
-        <CopyButton text={password} />
-      </div>
-    </div>
-  )
-}
 
 type Pending = 'reset' | 'delete' | 'demote'
 
 function UserRow({ user, self, mail }: { user: AdminUser; self: boolean; mail: boolean }) {
   const { setRole, resetPassword, deleteUser } = useAdminActions()
   const [pending, setPending] = useState<Pending | null>(null)
-  const [temporary, setTemporary] = useState<string | null>(null)
+  const [issued, setIssued] = useState<OneTimeLink | null>(null)
   const confirm: Record<Pending, { title: string; text: string; action: string; run: () => void }> = {
     reset: {
       title: `重置 ${user.email} 的密码？`,
       text: mail
-        ? '会给 TA 发一封重置邮件，链接 1 小时内有效。TA 用链接设置新密码之前，原密码仍然可用。'
-        : '会生成一个临时密码，TA 在所有设备上的登录都会失效。',
-      action: mail ? '发送重置邮件' : '生成临时密码',
+        ? '会给 TA 发一封重置邮件，链接 24 小时内有效。TA 设置新密码之前，原密码仍然可用。'
+        : '会生成一个重置链接，由你转给 TA，24 小时内有效。TA 设置新密码之前，原密码仍然可用。',
+      action: mail ? '发送重置邮件' : '生成重置链接',
       run: () =>
         resetPassword.mutate(user.id, {
-          onSuccess: (r) => (r.emailed ? toast.success(`重置邮件已发到 ${user.email}`) : setTemporary(r.password ?? '')),
+          onSuccess: (r) => (r.emailed ? toast.success(`重置邮件已发到 ${user.email}`) : setIssued(r)),
         }),
     },
     delete: {
@@ -135,13 +117,15 @@ function UserRow({ user, self, mail }: { user: AdminUser; self: boolean; mail: b
         </AlertDialogContent>
       </AlertDialog>
 
-      <Dialog open={temporary !== null} onOpenChange={(o) => !o && setTemporary(null)}>
+      <Dialog open={issued !== null} onOpenChange={(o) => !o && setIssued(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>临时密码</DialogTitle>
-            <DialogDescription>TA 在所有设备上的登录都已失效。</DialogDescription>
+            <DialogTitle>重置链接</DialogTitle>
+            <DialogDescription className="break-all">
+              {issued?.mailError ? `重置邮件没有发出去（${issued.mailError}）。` : ''}把链接转给 {user.email}，TA 打开后设置新密码。
+            </DialogDescription>
           </DialogHeader>
-          <TemporaryPassword email={user.email} password={temporary ?? ''} />
+          {issued && <OneTimeLinkBox url={linkURL(issued)} note="24 小时内有效，只能使用一次。设置新密码后，TA 在其他设备上的登录会失效。" />}
         </DialogContent>
       </Dialog>
     </div>
@@ -170,17 +154,15 @@ function CreateUser({ mail }: { mail: boolean }) {
         }}
       >
         <DialogContent>
-          {created?.password ? (
+          {created && !created.emailed ? (
             <>
               <DialogHeader>
-                <DialogTitle>已创建 {created.user.email}</DialogTitle>
-                <DialogDescription>TA 可以用这个邮箱和临时密码登录。</DialogDescription>
+                <DialogTitle className="break-all">已创建 {created.user.email}</DialogTitle>
+                <DialogDescription className="break-all">
+                  {created.mailError ? `设置密码的邮件没有发出去（${created.mailError}）。` : ''}把链接转给 TA，TA 打开后设置自己的密码。
+                </DialogDescription>
               </DialogHeader>
-              <TemporaryPassword
-                email={created.user.email}
-                password={created.password}
-                note={created.mailError ? `设置密码的邮件没有发出去（${created.mailError}）。` : undefined}
-              />
+              <OneTimeLinkBox url={linkURL(created)} note="3 天内有效，只能使用一次。过期的话，在用户列表里给 TA 重置密码即可。" />
             </>
           ) : (
             <form
@@ -206,7 +188,7 @@ function CreateUser({ mail }: { mail: boolean }) {
                 <FieldLabel htmlFor="new-user-email">邮箱</FieldLabel>
                 <Input id="new-user-email" type="email" autoFocus placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
                 <FieldDescription className="text-xs">
-                  {mail ? '会给这个邮箱发一封邮件，TA 用里面的链接设置密码，链接 3 天内有效。' : '站点没有配置邮件，创建后会给你一个临时密码，由你转告 TA。'}
+                  {mail ? '会给这个邮箱发一封邮件，TA 用里面的链接设置密码，链接 3 天内有效。' : '创建后会给你一个设置密码的链接，由你转给 TA，3 天内有效。'}
                 </FieldDescription>
               </Field>
               {createUser.error && <p className="text-sm text-destructive">{createUser.error.message}</p>}

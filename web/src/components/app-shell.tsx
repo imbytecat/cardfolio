@@ -36,7 +36,7 @@ const splitPage: NavItem = { to: '/split', title: '分账', icon: HandCoins }
 function useNav() {
   const wallet = useWallet()
   const incoming = useSharedWithMe()
-  const others = (incoming.data?.shared.length ?? 0) + (incoming.data?.invites.length ?? 0)
+  const others = incoming.data?.length ?? 0
   return [...pages, ...(wallet.split.enabled || others ? [splitPage] : [])]
 }
 
@@ -104,11 +104,9 @@ function AppSidebar({ email, admin }: { email: string; admin: boolean }) {
   const nav = useNav()
   const active = useActive()
   const { setOpenMobile } = useSidebar()
-  const incoming = useSharedWithMe()
   const badges: Partial<Record<NavItem['to'], number>> = {
     '/': agenda(wallet).filter((a) => a.tone === 'danger' || a.tone === 'warn').length,
     '/bills': wallet.bills.filter((b) => !b.paid).length,
-    '/split': incoming.data?.invites.length,
   }
   return (
     <Sidebar variant="inset" collapsible="icon">
@@ -183,11 +181,10 @@ const tabs: NavItem['to'][] = ['/', '/cards', '/perks', '/expenses']
 function TabBar() {
   const active = useActive()
   const { setOpenMobile } = useSidebar()
-  const incoming = useSharedWithMe()
   const wallet = useWallet()
   const nav = pages.filter((p) => tabs.includes(p.to))
   const elsewhere = !tabs.some((t) => active(t))
-  const attention = (incoming.data?.invites.length ?? 0) > 0 || wallet.bills.some((b) => !b.paid && daysUntil(b.due) <= 3)
+  const attention = wallet.bills.some((b) => !b.paid && daysUntil(b.due) <= 3)
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
       <div className="grid grid-cols-5">

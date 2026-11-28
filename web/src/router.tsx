@@ -9,6 +9,7 @@ import { BillsPage } from '@/features/bills'
 import { CardPage } from '@/features/card'
 import { CardsPage } from '@/features/cards'
 import { ExpensesPage } from '@/features/expenses'
+import { InvitePage } from '@/features/invite'
 import { OverviewPage } from '@/features/overview'
 import { PerksPage } from '@/features/perks'
 import { ResetPage } from '@/features/reset'
@@ -67,8 +68,9 @@ const adminFallback = createRoute({
   },
 })
 
-// Reset links from emails work whether or not this browser is signed in.
+// Reset and invite links work whether or not this browser is signed in.
 const reset = createRoute({ getParentRoute: () => root, path: '/reset/$token', component: ResetPage })
+const invite = createRoute({ getParentRoute: () => root, path: '/invite/$token', component: InvitePage })
 const fallback = createRoute({
   getParentRoute: () => root,
   path: '$',
@@ -82,6 +84,7 @@ export const router = createRouter({
     app.addChildren([overview, cards, card, perks, expenses, bills, split, settings]),
     admin.addChildren([adminOverview, adminUsers, adminSite, adminMail, adminFallback]),
     reset,
+    invite,
     fallback,
   ]),
   defaultPreload: 'intent',

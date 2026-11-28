@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -110,8 +112,8 @@ func (s server) createUser(w http.ResponseWriter, r *http.Request, a account) {
 		internal(w, err)
 		return
 	}
-	password := rand.Text()
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	// A random password nobody knows; the new user sets their own through the link.
+	hash, err := bcrypt.GenerateFromPassword([]byte(rand.Text()), bcrypt.DefaultCost)
 	if err != nil {
 		internal(w, err)
 		return
@@ -134,27 +136,15 @@ func (s server) createUser(w http.ResponseWriter, r *http.Request, a account) {
 		internal(w, err)
 		return
 	}
-	out := struct {
-		User      adminUser `json:"user"`
-		Emailed   bool      `json:"emailed"`
-		Password  string    `json:"password,omitempty"`
-		MailError string    `json:"mailError,omitempty"`
-	}{User: adminUser{ID: id, Email: email}}
-	if cfg.mailReady() {
-		token, err := s.issueReset(id, welcomeTTL)
-		if err == nil {
-			err = s.send(r.Context(), welcomeEmail(cfg.SiteURL, email, a.Email, token))
-		}
-		out.Emailed = err == nil
-		if err != nil {
-			// The account exists either way; hand over the temporary password instead.
-			out.MailError = err.Error()
-		}
+	token, err := s.issueReset(id, welcomeTTL)
+	if err != nil {
+		internal(w, err)
+		return
 	}
-	if !out.Emailed {
-		out.Password = password
-	}
-	reply(w, 200, out)
+	reply(w, 200, struct {
+		User adminUser `json:"user"`
+		oneTimeLink
+	}{adminUser{ID: id, Email: email}, s.deliverLink(r.Context(), cfg, "/reset/"+token, welcomeEmail(cfg.SiteURL, email, a.Email, token))})
 }
 
 func userID(r *http.Request) int64 {
@@ -191,7 +181,8 @@ func (s server) setRole(w http.ResponseWriter, r *http.Request, _ account) {
 	reply(w, 200, struct{}{})
 }
 
-// adminReset emails a reset link when email works, otherwise returns a one-time temporary password.
+// adminReset issues a 24-hour reset link: emailed when mail works, otherwise returned for the administrator to pass on.
+// Existing sessions end when the link is used.
 func (s server) adminReset(w http.ResponseWriter, r *http.Request, a account) {
 	id := userID(r)
 	if id == a.ID {
@@ -208,24 +199,37 @@ func (s server) adminReset(w http.ResponseWriter, r *http.Request, a account) {
 		internal(w, err)
 		return
 	}
-	if cfg.mailReady() {
-		token, err := s.issueReset(id, resetTTL)
-		if err == nil {
-			err = s.send(r.Context(), resetEmail(cfg.SiteURL, email, token))
-		}
-		if err != nil {
-			fail(w, 502, "重置邮件发送失败："+err.Error())
-			return
-		}
-		reply(w, 200, map[string]any{"emailed": true})
-		return
-	}
-	password, err := resetPassword(s.db, email)
+	token, err := s.issueReset(id, adminResetTTL)
 	if err != nil {
 		internal(w, err)
 		return
 	}
-	reply(w, 200, map[string]any{"emailed": false, "password": password})
+	reply(w, 200, s.deliverLink(r.Context(), cfg, "/reset/"+token, resetEmail(cfg.SiteURL, email, token, "24 小时")))
+}
+
+// adminBackup downloads a consistent snapshot of the whole database. Copying the file of a
+// running server can catch a write halfway; VACUUM INTO cannot.
+func (s server) adminBackup(w http.ResponseWriter, r *http.Request, _ account) {
+	dir, err := os.MkdirTemp("", "cardfolio-backup-")
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "backup.db")
+	if _, err = s.db.ExecContext(r.Context(), "VACUUM INTO ?", path); err != nil {
+		internal(w, err)
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/vnd.sqlite3")
+	w.Header().Set("Content-Disposition", `attachment; filename="cardfolio-`+time.Now().Format("20060102-150405")+`.db"`)
+	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
 func (s server) adminDeleteUser(w http.ResponseWriter, r *http.Request, a account) {

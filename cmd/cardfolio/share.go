@@ -1,23 +1,34 @@
 package main
 
 import (
+	"crypto/sha256"
+	"database/sql"
+	"errors"
 	"log"
 	"net/http"
-	"net/mail"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// A person in your split ledger can be linked to another account. Once that account
-// accepts, it gets a read-only view of what you charged to it and of its repayments.
-// The data stays in your wallet; the member's view is projected from it on every read.
+// A person in your split ledger can be linked to another account through a one-time invite
+// link. Whoever opens the link and accepts it gets a read-only view of what you charged to that
+// person and of their repayments. The link is the proof: emails are never trusted on their own,
+// since nothing verifies that an account really owns its address. The data stays in your
+// wallet; the member's view is projected from it on every read.
+
+const inviteTTL = 7 * 24 * 60 * 60
 
 type linkState struct {
 	PersonID string `json:"personId"`
+	// Email is where the invite was sent, if anywhere.
 	Email    string `json:"email"`
 	Accepted bool   `json:"accepted"`
+	// Member is the account that accepted.
+	Member string `json:"member"`
+	// Expires is when the pending invite link stops working; 0 once accepted or when there is no live link.
+	Expires int64 `json:"expires"`
 }
 
 func (s server) splitLinks(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +36,9 @@ func (s server) splitLinks(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := s.db.Query("SELECT person_id,email,member_id IS NOT NULL FROM split_links WHERE owner_id=? ORDER BY id", a.ID)
+	rows, err := s.db.Query(`SELECT l.person_id,l.email,l.member_id IS NOT NULL,COALESCE(m.email,''),COALESCE(i.expires,0)
+	  FROM split_links l LEFT JOIN accounts m ON m.id=l.member_id LEFT JOIN split_invites i ON i.link_id=l.id AND i.expires>?
+	  WHERE l.owner_id=? ORDER BY l.id`, time.Now().Unix(), a.ID)
 	if err != nil {
 		internal(w, err)
 		return
@@ -34,7 +47,7 @@ func (s server) splitLinks(w http.ResponseWriter, r *http.Request) {
 	links := []linkState{}
 	for rows.Next() {
 		var l linkState
-		if err = rows.Scan(&l.PersonID, &l.Email, &l.Accepted); err != nil {
+		if err = rows.Scan(&l.PersonID, &l.Email, &l.Accepted, &l.Member, &l.Expires); err != nil {
 			internal(w, err)
 			return
 		}
@@ -47,8 +60,8 @@ func (s server) splitLinks(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, links)
 }
 
-// inviteMember links one of your people to an account email. The invite waits for that
-// account to accept, and works whether or not the email is registered yet.
+// inviteMember creates a fresh invite link for one of your people, replacing any earlier link
+// or accepted member. With an email address and working mail, the link is also emailed.
 func (s server) inviteMember(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.current(w, r)
 	if !ok {
@@ -59,12 +72,12 @@ func (s server) inviteMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(input.Email))
-	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email || len(email) > 254 {
+	if email != "" && !validAddress(email) {
 		fail(w, 400, "请输入有效的邮箱")
 		return
 	}
 	if email == a.Email {
-		fail(w, 400, "不能关联自己的账号")
+		fail(w, 400, "不能邀请自己的账号")
 		return
 	}
 	wallet, _, err := s.loadWallet(a.ID)
@@ -73,29 +86,130 @@ func (s server) inviteMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	person := r.PathValue("person")
-	if !slices.ContainsFunc(wallet.Split.People, func(p Person) bool { return p.ID == person }) {
+	i := slices.IndexFunc(wallet.Split.People, func(p Person) bool { return p.ID == person })
+	if i < 0 {
 		fail(w, 404, "找不到这个成员")
 		return
 	}
-	var previous string
-	_ = s.db.QueryRow("SELECT email FROM split_links WHERE owner_id=? AND person_id=?", a.ID, person).Scan(&previous)
-	_, err = s.db.Exec(`INSERT INTO split_links(owner_id,person_id,email,member_id,created) VALUES(?,?,?,NULL,?)
-	  ON CONFLICT(owner_id,person_id) DO UPDATE SET email=excluded.email, member_id=NULL, created=excluded.created`, a.ID, person, email, time.Now().Unix())
+	token, hash := newToken()
+	expires := time.Now().Unix() + inviteTTL
+	tx, err := s.db.Begin()
 	if err != nil {
 		internal(w, err)
 		return
 	}
-	// Only a new address gets an email, so saving the same invite again does not resend it.
+	defer tx.Rollback()
+	var id int64
+	err = tx.QueryRow(`INSERT INTO split_links(owner_id,person_id,email,member_id,created) VALUES(?,?,?,NULL,?)
+	  ON CONFLICT(owner_id,person_id) DO UPDATE SET email=excluded.email, member_id=NULL, created=excluded.created RETURNING id`,
+		a.ID, person, email, time.Now().Unix()).Scan(&id)
+	if err == nil {
+		_, err = tx.Exec("DELETE FROM split_invites WHERE link_id=?", id)
+	}
+	if err == nil {
+		_, err = tx.Exec("INSERT INTO split_invites(token,link_id,expires) VALUES(?,?,?)", hash, id, expires)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	out := struct {
+		linkState
+		oneTimeLink
+	}{linkState{PersonID: person, Email: email, Expires: expires}, oneTimeLink{}}
 	cfg, err := s.settings()
-	emailed := err == nil && cfg.mailReady() && previous != email
-	if emailed {
-		i := slices.IndexFunc(wallet.Split.People, func(p Person) bool { return p.ID == person })
-		s.sendLater(inviteEmail(cfg.SiteURL, email, a.Email, wallet.Split.People[i].Name))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	path := "/invite/" + token
+	if email != "" {
+		out.oneTimeLink = s.deliverLink(r.Context(), cfg, path, inviteEmail(cfg.SiteURL, email, a.Email, wallet.Split.People[i].Name, token))
+	}
+	// The owner can always pass the link on themselves.
+	out.Path, out.URL = path, cfg.link(path)
+	reply(w, 200, out)
+}
+
+// pendingInvite finds the link behind a live invite token.
+func (s server) pendingInvite(token string) (link, owner int64, person string, err error) {
+	sum := sha256.Sum256([]byte(token))
+	err = s.db.QueryRow(`SELECT l.id,l.owner_id,l.person_id FROM split_invites i JOIN split_links l ON l.id=i.link_id
+	  WHERE i.token=? AND i.expires>? AND l.member_id IS NULL`, sum[:], time.Now().Unix()).Scan(&link, &owner, &person)
+	return
+}
+
+// inviteInfo tells whoever holds an invite link who sent it, before they sign in.
+func (s server) inviteInfo(w http.ResponseWriter, r *http.Request) {
+	_, owner, person, err := s.pendingInvite(r.PathValue("token"))
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 404, "邀请链接无效或已过期，请让对方重新生成")
+		return
+	}
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	wallet, _, err := s.loadWallet(owner)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	i := slices.IndexFunc(wallet.Split.People, func(p Person) bool { return p.ID == person })
+	var email string
+	if i < 0 || s.db.QueryRow("SELECT email FROM accounts WHERE id=?", owner).Scan(&email) != nil {
+		fail(w, 404, "邀请链接无效或已过期，请让对方重新生成")
+		return
+	}
+	reply(w, 200, invite{Owner: email, Person: wallet.Split.People[i]})
+}
+
+// acceptInvite links the signed-in account to the inviting ledger and uses up the link.
+func (s server) acceptInvite(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.current(w, r)
+	if !ok {
+		return
+	}
+	link, owner, _, err := s.pendingInvite(r.PathValue("token"))
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 404, "邀请链接无效或已过期，请让对方重新生成")
+		return
+	}
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if owner == a.ID {
+		fail(w, 400, "这是你自己发出的邀请，请把链接发给对方")
+		return
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec("UPDATE split_links SET member_id=? WHERE id=? AND member_id IS NULL", a.ID, link)
+	if err == nil {
+		if n, _ := res.RowsAffected(); n == 0 {
+			fail(w, 404, "邀请链接无效或已过期，请让对方重新生成")
+			return
+		}
+		_, err = tx.Exec("DELETE FROM split_invites WHERE link_id=?", link)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		internal(w, err)
+		return
 	}
 	reply(w, 200, struct {
-		linkState
-		Emailed bool `json:"emailed"`
-	}{linkState{person, email, false}, emailed})
+		ID int64 `json:"id"`
+	}{link})
 }
 
 func (s server) unlinkMember(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +257,6 @@ type sharedLedger struct {
 }
 
 type invite struct {
-	ID     int64  `json:"id"`
 	Owner  string `json:"owner"`
 	Person Person `json:"person"`
 }
@@ -173,14 +286,14 @@ func project(w Wallet, person Person) sharedLedger {
 	return view
 }
 
-// sharedWithMe lists pending invites addressed to this account and the ledgers it has joined.
+// sharedWithMe lists the ledgers this account joined.
 func (s server) sharedWithMe(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.current(w, r)
 	if !ok {
 		return
 	}
-	rows, err := s.db.Query(`SELECT l.id,l.owner_id,o.email,l.person_id,l.member_id IS NOT NULL FROM split_links l JOIN accounts o ON o.id=l.owner_id
-	  WHERE l.member_id=? OR (l.member_id IS NULL AND l.email=?) ORDER BY l.id`, a.ID, a.Email)
+	rows, err := s.db.Query(`SELECT l.id,l.owner_id,o.email,l.person_id FROM split_links l JOIN accounts o ON o.id=l.owner_id
+	  WHERE l.member_id=? ORDER BY l.id`, a.ID)
 	if err != nil {
 		internal(w, err)
 		return
@@ -188,12 +301,11 @@ func (s server) sharedWithMe(w http.ResponseWriter, r *http.Request) {
 	type link struct {
 		id, owner     int64
 		email, person string
-		accepted      bool
 	}
 	var links []link
 	for rows.Next() {
 		var l link
-		if err = rows.Scan(&l.id, &l.owner, &l.email, &l.person, &l.accepted); err != nil {
+		if err = rows.Scan(&l.id, &l.owner, &l.email, &l.person); err != nil {
 			rows.Close()
 			internal(w, err)
 			return
@@ -201,10 +313,7 @@ func (s server) sharedWithMe(w http.ResponseWriter, r *http.Request) {
 		links = append(links, l)
 	}
 	rows.Close()
-	out := struct {
-		Invites []invite       `json:"invites"`
-		Shared  []sharedLedger `json:"shared"`
-	}{[]invite{}, []sharedLedger{}}
+	shared := []sharedLedger{}
 	for _, l := range links {
 		wallet, _, err := s.loadWallet(l.owner)
 		if err != nil {
@@ -215,43 +324,21 @@ func (s server) sharedWithMe(w http.ResponseWriter, r *http.Request) {
 		if i < 0 {
 			continue // the owner removed this person; the link is pruned on their next save
 		}
-		if !l.accepted {
-			out.Invites = append(out.Invites, invite{l.id, l.email, wallet.Split.People[i]})
-			continue
-		}
 		view := project(wallet, wallet.Split.People[i])
 		view.ID, view.Owner = l.id, l.email
-		out.Shared = append(out.Shared, view)
+		shared = append(shared, view)
 	}
-	reply(w, 200, out)
+	reply(w, 200, shared)
 }
 
-func (s server) acceptInvite(w http.ResponseWriter, r *http.Request) {
-	a, ok := s.current(w, r)
-	if !ok {
-		return
-	}
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	res, err := s.db.Exec("UPDATE split_links SET member_id=? WHERE id=? AND email=? AND member_id IS NULL", a.ID, id, a.Email)
-	if err != nil {
-		internal(w, err)
-		return
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		fail(w, 404, "邀请不存在或已失效")
-		return
-	}
-	reply(w, 200, struct{}{})
-}
-
-// leaveShared declines an invite or stops following a ledger you joined.
+// leaveShared stops following a ledger you joined.
 func (s server) leaveShared(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.current(w, r)
 	if !ok {
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	res, err := s.db.Exec("DELETE FROM split_links WHERE id=? AND (member_id=? OR (member_id IS NULL AND email=?))", id, a.ID, a.Email)
+	res, err := s.db.Exec("DELETE FROM split_links WHERE id=? AND member_id=?", id, a.ID)
 	if err != nil {
 		internal(w, err)
 		return

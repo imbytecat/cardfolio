@@ -16,6 +16,7 @@ func TestCurrentUserWallet(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	openRegistration(t, db)
 	handler := server{db: db, secure: true}.handler()
 	call := func(method, path, body, tag string, cookie *http.Cookie, want int) *httptest.ResponseRecorder {
 		t.Helper()

@@ -81,45 +81,57 @@ func (s server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, struct{}{})
 }
 
-// resetPassword gives an account a random temporary password and signs out its sessions.
-// It backs `cardfolio reset-password <email>` and admin resets while email is not set up.
-func resetPassword(db *sql.DB, email string) (string, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	password := rand.Text()
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
+// newToken returns a random bearer token and the SHA-256 hash that is stored in its place.
+func newToken() (string, []byte) {
+	var raw [32]byte
+	rand.Read(raw[:])
+	token := hex.EncodeToString(raw[:])
+	hash := sha256.Sum256([]byte(token))
+	return token, hash[:]
+}
+
+// Links to set a password. Nobody but the account holder ever learns a password: administrators
+// and the server operator hand out these single-use links instead of temporary passwords.
+const (
+	resetTTL      = 60 * 60          // "forgot password" and the reset-password command
+	adminResetTTL = 24 * 60 * 60     // resets by an administrator, often passed on by hand
+	welcomeTTL    = 3 * 24 * 60 * 60 // accounts created by an administrator
+)
+
+// issueReset creates a single-use link token for an account, replacing earlier ones; only its hash is stored.
+func (s server) issueReset(userID, ttl int64) (string, error) {
+	token, hash := newToken()
+	now := time.Now().Unix()
+	if _, err := s.db.Exec("DELETE FROM password_resets WHERE user_id=? OR expires<=?", userID, now); err != nil {
 		return "", err
 	}
+	_, err := s.db.Exec("INSERT INTO password_resets(token,user_id,expires) VALUES(?,?,?)", hash, userID, now+ttl)
+	return token, err
+}
+
+// resetLink is the `cardfolio reset-password <email>` command: it prints a one-hour link instead of setting a password.
+func resetLink(db *sql.DB, email string) (string, error) {
+	s := server{db: db}
 	var id int64
-	err = db.QueryRow("UPDATE accounts SET password=? WHERE email=? RETURNING id", hash, email).Scan(&id)
+	err := db.QueryRow("SELECT id FROM accounts WHERE email=?", strings.ToLower(strings.TrimSpace(email))).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("找不到账户 %s", email)
 	}
 	if err != nil {
 		return "", err
 	}
-	_, err = db.Exec("DELETE FROM sessions WHERE user_id=?", id)
-	return password, err
-}
-
-// Reset links from "forgot password" last an hour; links in welcome emails for accounts created by an administrator last three days.
-const (
-	resetTTL   = 60 * 60
-	welcomeTTL = 3 * 24 * 60 * 60
-)
-
-// issueReset creates a single-use link token for an account, replacing earlier ones; only its hash is stored.
-func (s server) issueReset(userID, ttl int64) (string, error) {
-	var raw [32]byte
-	rand.Read(raw[:])
-	token := hex.EncodeToString(raw[:])
-	hash := sha256.Sum256([]byte(token))
-	now := time.Now().Unix()
-	if _, err := s.db.Exec("DELETE FROM password_resets WHERE user_id=? OR expires<=?", userID, now); err != nil {
+	cfg, err := s.settings()
+	if err != nil {
 		return "", err
 	}
-	_, err := s.db.Exec("INSERT INTO password_resets(token,user_id,expires) VALUES(?,?,?)", hash[:], userID, now+ttl)
-	return token, err
+	token, err := s.issueReset(id, resetTTL)
+	if err != nil {
+		return "", err
+	}
+	if cfg.SiteURL == "" {
+		return "<站点地址>/reset/" + token, nil
+	}
+	return cfg.link("/reset/" + token), nil
 }
 
 // resetCooldown spaces out reset emails to one address, so the form cannot be used to flood an inbox.
@@ -154,7 +166,7 @@ func (s server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 			internal(w, err)
 			return
 		}
-		s.sendLater(resetEmail(cfg.SiteURL, email, token))
+		s.sendLater(resetEmail(cfg.SiteURL, email, token, "1 小时"))
 	}
 	reply(w, 200, struct{}{})
 }

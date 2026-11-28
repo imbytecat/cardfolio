@@ -50,6 +50,26 @@ func (s server) sendLater(m Message) {
 	}()
 }
 
+// oneTimeLink tells how a single-use link reached its recipient. When it was not emailed,
+// Path (and URL, once the site address is set) come back so the sender can pass the link on.
+type oneTimeLink struct {
+	Emailed   bool   `json:"emailed"`
+	Path      string `json:"path,omitempty"`
+	URL       string `json:"url,omitempty"`
+	MailError string `json:"mailError,omitempty"`
+}
+
+// deliverLink emails m when mail works; otherwise, or when sending fails, it returns the link instead.
+func (s server) deliverLink(ctx context.Context, cfg Settings, path string, m Message) oneTimeLink {
+	if !cfg.mailReady() {
+		return oneTimeLink{Path: path, URL: cfg.link(path)}
+	}
+	if err := s.send(ctx, m); err != nil {
+		return oneTimeLink{Path: path, URL: cfg.link(path), MailError: err.Error()}
+	}
+	return oneTimeLink{Emailed: true}
+}
+
 func (m MailSettings) sender() string {
 	if m.FromName != "" {
 		return m.FromName
@@ -159,9 +179,9 @@ func layout(lines []string, link, label string) string {
 	return b.String()
 }
 
-func resetEmail(siteURL, to, token string) Message {
+func resetEmail(siteURL, to, token, valid string) Message {
 	link := siteURL + "/reset/" + token
-	lines := []string{"你好，", "有人请求重置你在 Cardfolio 的登录密码。点击下面的链接设置新密码，链接 1 小时内有效，只能使用一次。", "如果不是你本人操作，忽略这封邮件即可，密码不会改变。"}
+	lines := []string{"你好，", "有人请求重置你在 Cardfolio 的登录密码。点击下面的链接设置新密码，链接 " + valid + "内有效，只能使用一次。", "如果不是你本人操作，忽略这封邮件即可，密码不会改变。"}
 	return Message{To: to, Subject: "重置你的 Cardfolio 密码", Text: strings.Join(lines, "\n\n") + "\n\n" + link + "\n", HTML: layout(lines, link, "设置新密码")}
 }
 
@@ -171,9 +191,10 @@ func welcomeEmail(siteURL, to, admin, token string) Message {
 	return Message{To: to, Subject: "你的 Cardfolio 账户已创建", Text: strings.Join(lines, "\n\n") + "\n\n" + link + "\n", HTML: layout(lines, link, "设置密码")}
 }
 
-func inviteEmail(siteURL, to, owner, name string) Message {
-	lines := []string{"你好，", owner + " 在 Cardfolio 把你加为分账成员（记作“" + name + "”）。", "用这个邮箱登录或注册后，在首页接受邀请，就能查看 TA 划给你的消费、你的还款和待还金额。"}
-	return Message{To: to, Subject: owner + " 邀请你查看分账", Text: strings.Join(lines, "\n\n") + "\n\n" + siteURL + "\n", HTML: layout(lines, siteURL, "打开 Cardfolio")}
+func inviteEmail(siteURL, to, owner, name, token string) Message {
+	link := siteURL + "/invite/" + token
+	lines := []string{"你好，", owner + " 在 Cardfolio 把你加为分账成员（记作“" + name + "”）。", "打开下面的链接，登录或注册后接受邀请，就能查看 TA 划给你的消费、你的还款和待还金额。链接 7 天内有效，只能使用一次。"}
+	return Message{To: to, Subject: owner + " 邀请你查看分账", Text: strings.Join(lines, "\n\n") + "\n\n" + link + "\n", HTML: layout(lines, link, "查看邀请")}
 }
 
 func testEmail(to string) Message {
