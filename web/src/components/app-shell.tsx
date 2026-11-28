@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
-  CalendarClock, ChevronsUpDown, Gift, LayoutDashboard, LogOut, Monitor, Moon, Plus, ReceiptText, Settings,
+  CalendarClock, ChevronsUpDown, Gift, HandCoins, LayoutDashboard, LogOut, Monitor, Moon, Plus, ReceiptText, Settings,
   ShoppingBag, Sun, WalletCards, type LucideIcon,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
@@ -22,8 +22,8 @@ import { agenda } from '@/lib/agenda'
 import { useAuth, useWallet } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-type NavItem = { to: '/' | '/cards' | '/perks' | '/expenses' | '/bills' | '/fees'; title: string; icon: LucideIcon }
-const nav: NavItem[] = [
+type NavItem = { to: '/' | '/cards' | '/perks' | '/expenses' | '/bills' | '/fees' | '/split'; title: string; icon: LucideIcon }
+const pages: NavItem[] = [
   { to: '/', title: '总览', icon: LayoutDashboard },
   { to: '/cards', title: '卡片', icon: WalletCards },
   { to: '/perks', title: '权益', icon: Gift },
@@ -31,6 +31,9 @@ const nav: NavItem[] = [
   { to: '/bills', title: '账单', icon: ReceiptText },
   { to: '/fees', title: '年费', icon: CalendarClock },
 ]
+const splitPage: NavItem = { to: '/split', title: '分账', icon: HandCoins }
+/** The split page only shows up once the feature is turned on in settings. */
+const useNav = () => [...pages, ...(useWallet().split.enabled ? [splitPage] : [])]
 
 function useActive() {
   const path = useRouterState({ select: (s) => s.location.pathname })
@@ -89,6 +92,7 @@ function UserMenu({ email }: { email: string }) {
 
 function AppSidebar({ email }: { email: string }) {
   const wallet = useWallet()
+  const nav = useNav()
   const active = useActive()
   const { setOpenMobile } = useSidebar()
   const badges: Partial<Record<NavItem['to'], number>> = {
@@ -156,9 +160,10 @@ function QuickAdd() {
 
 function TabBar() {
   const active = useActive()
+  const nav = useNav()
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
-      <div className="grid grid-cols-6">
+      <div className="grid" style={{ gridTemplateColumns: `repeat(${nav.length}, minmax(0, 1fr))` }}>
         {nav.map(({ to, title, icon: Icon }) => (
           <Link
             key={to}

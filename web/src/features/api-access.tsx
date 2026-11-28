@@ -60,7 +60,8 @@ const fields: [string, string][] = [
   ['account', '入账账户，默认与消费币种相同；卡上没有该币种时用主结算币种'],
   ['settled', '账单上的入账金额。外币消费不填时按当日参考汇率折算'],
   ['date', 'YYYY-MM-DD 或带时区的时间（如 2026-11-28T21:00:00+08:00），默认今天'],
-  ['ref', '外部唯一编号。同一个 ref 重复推送只记一次，适合会重试的 Webhook'],
+  ['ref', '外部唯一编号。同一个 ref 重复推送只记一次，调用方重试时不会重复记账'],
+  ['person', '分账成员的名字或 ID（开启分账后可用），把这笔消费整笔划给 TA'],
 ]
 
 function Docs({ origin }: { origin: string }) {
@@ -70,8 +71,7 @@ function Docs({ origin }: { origin: string }) {
       <div className="mt-4 space-y-5">
         <div className="space-y-2">
           <p className="text-muted-foreground">
-            请求头带上 <code>Authorization: Bearer 密钥</code>，正文为 JSON。不能设置请求头的工具（部分短信转发、自动化平台）可以把消费直接 POST 到 Webhook 地址{' '}
-            <code>{origin}/api/hook/密钥</code>，正文格式相同。
+            地址 <code>{origin}</code>，请求头带上 <code>Authorization: Bearer 密钥</code>，正文为 JSON。
           </p>
           <ul className="space-y-1.5">
             {[
@@ -134,7 +134,7 @@ function KeyRow({ id, name, prefix, created, lastUsed }: { id: number; name: str
   )
 }
 
-/** API keys for pushing expenses from shortcuts, SMS forwarders or other bookkeeping tools. */
+/** API keys for pushing expenses from shortcuts, scripts or other bookkeeping tools. */
 export function ApiAccess() {
   const keys = useApiKeys()
   const { create } = useKeyActions()
@@ -145,8 +145,8 @@ export function ApiAccess() {
 
   return (
     <Section
-      title="API 与 Webhook"
-      description="用密钥从快捷指令、短信转发或其他记账工具推送消费。每个密钥可以单独撤销。"
+      title="API"
+      description="用密钥从快捷指令、脚本或其他记账工具推送消费。每个密钥可以单独撤销。"
       action={
         <Button size="sm" onClick={() => setOpen(true)}>
           <Plus />
@@ -185,7 +185,6 @@ export function ApiAccess() {
               </DialogHeader>
               <div className="min-w-0 space-y-4">
                 <Snippet title="API 密钥" text={issued} />
-                <Snippet title="Webhook 地址（正文与 POST /api/v1/expenses 相同）" text={`${origin}/api/hook/${issued}`} />
                 <Snippet title="curl 示例" text={example(origin, issued)} />
               </div>
             </>

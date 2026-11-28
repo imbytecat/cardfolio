@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// API keys let scripts, shortcuts and webhooks act on one account's wallet.
+// API keys let scripts and shortcuts act on one account's wallet.
 // Only a SHA-256 hash is stored; the token itself is shown once, at creation.
 const (
 	keyPrefix = "cf_"

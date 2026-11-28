@@ -7,7 +7,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useRates, useUpdate, useWallet } from '@/lib/api'
 import { today } from '@/lib/dates'
 import { amountInput, convert, decimalRate, money, parseAmount, rateFor } from '@/lib/money'
-import { uid, upsert, type Expense } from '@/lib/model'
+import { PersonAvatar } from '@/components/person-avatar'
+import { uid, upsert, type Expense, type Share } from '@/lib/model'
 import { cn } from '@/lib/utils'
 import { FormBody, FormField, FormFooter, FormRow } from './shared'
 
@@ -23,7 +24,12 @@ export function ExpenseForm({ expense, cardId, onDone }: { expense?: Expense; ca
   const [date, setDate] = useState(expense?.date ?? today())
   const [name, setName] = useState(expense?.name ?? '')
   const [actual, setActual] = useState(expense?.source === 'manual' ? amountInput(expense.settled, expense.to) : '')
+  const share = expense?.shares?.[0]
+  const [person, setPerson] = useState(share?.personId ?? '')
+  const [partial, setPartial] = useState(!!share && share.amount < expense!.settled)
+  const [shareAmount, setShareAmount] = useState(share && expense && share.amount < expense.settled ? amountInput(share.amount, expense.to) : '')
   const [error, setError] = useState('')
+  const people = wallet.split.enabled ? wallet.split.people : []
 
   const to = current.currencies.includes(chosenTo) ? chosenTo : current.currencies.includes(from) ? from : current.currencies[0]
   const foreign = from !== to
@@ -50,7 +56,17 @@ export function ExpenseForm({ expense, cardId, onDone }: { expense?: Expense; ca
     } else if (marketRate && Number.isFinite(estimate)) {
       entry = { settled: estimate, rate: marketRate, rateDate: saved?.rateDate ?? quote?.date ?? date, source: 'market' }
     } else return setError('暂无参考汇率，请填写账单上的实际入账金额')
-    const next: Expense = { ...(expense?.ref && { ref: expense.ref }), id: expense?.id ?? uid(), cardId: current.id, name: name.trim(), date, from, to, original, ...entry }
+    let shares: Share[] | undefined
+    if (person && people.some((p) => p.id === person)) {
+      const owed = partial ? parseAmount(shareAmount, to) : entry.settled
+      if (!owed || owed > entry.settled) return setError(`分账金额须大于 0，且不超过入账金额 ${money(entry.settled, to)}`)
+      shares = [{ personId: person, amount: owed }]
+    } else if (!people.length && expense?.shares) shares = expense.shares // the feature is off: keep existing shares untouched
+    const next: Expense = {
+      ...(expense?.ref && { ref: expense.ref }),
+      id: expense?.id ?? uid(), cardId: current.id, name: name.trim(), date, from, to, original, ...entry,
+      ...(shares && { shares }),
+    }
     await update((w) => ({ ...w, expenses: upsert(w.expenses, next) }), expense ? '消费已更新' : '已记一笔')
     onDone()
   }
@@ -143,6 +159,34 @@ export function ExpenseForm({ expense, cardId, onDone }: { expense?: Expense; ca
               <MoneyInput id="actual" value={actual} onChange={setActual} currency={to} placeholder={Number.isFinite(estimate) ? amountInput(estimate, to) : '0.00'} />
             </FormField>
           </div>
+        )}
+        {people.length > 0 && (
+          <FormField label="分账" hint={person ? '划给成员的金额会计入 TA 的待还' : '副卡或代付的消费可以划给成员'}>
+            <ToggleGroup value={[person || 'none']} onValueChange={(v) => v[0] && setPerson(v[0] === 'none' ? '' : (v[0] as string))} variant="outline" spacing={1.5} className="flex-wrap">
+              <ToggleGroupItem value="none" className="rounded-full px-3">
+                不分账
+              </ToggleGroupItem>
+              {people.map((p) => (
+                <ToggleGroupItem key={p.id} value={p.id} className="gap-1.5 rounded-full pr-3 pl-1">
+                  <PersonAvatar person={p} className="size-5 text-[10px]" />
+                  {p.name}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            {person && (
+              <div className="flex flex-wrap items-center gap-2">
+                <ToggleGroup value={[partial ? 'part' : 'all']} onValueChange={(v) => v[0] && setPartial(v[0] === 'part')} variant="outline" size="sm" spacing={0}>
+                  <ToggleGroupItem value="all">全部金额</ToggleGroupItem>
+                  <ToggleGroupItem value="part">部分金额</ToggleGroupItem>
+                </ToggleGroup>
+                {partial && (
+                  <div className="w-40">
+                    <MoneyInput value={shareAmount} onChange={setShareAmount} currency={to} placeholder={`${to} 金额`} />
+                  </div>
+                )}
+              </div>
+            )}
+          </FormField>
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}
       </FormBody>

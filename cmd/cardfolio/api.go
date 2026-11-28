@@ -5,8 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"slices"
 	"strings"
@@ -152,6 +150,7 @@ type expenseInput struct {
 	Name     string     `json:"name"`
 	Date     string     `json:"date"`
 	Ref      string     `json:"ref"`
+	Person   string     `json:"person"`
 }
 
 // expenseDate accepts YYYY-MM-DD or an RFC 3339 timestamp, keeping the sender's own calendar day.
@@ -189,7 +188,7 @@ func findCard(cards []Card, key string) (Card, error) {
 
 func (s server) apiCreateExpense(w http.ResponseWriter, r *http.Request, a account) {
 	var in expenseInput
-	if !readLenient(w, r, &in) {
+	if !readBody(w, r, &in) {
 		return
 	}
 	name := strings.TrimSpace(in.Name)
@@ -214,6 +213,13 @@ func (s server) apiCreateExpense(w http.ResponseWriter, r *http.Request, a accou
 		e, err := s.buildExpense(r, card, in, name, date)
 		if err != nil {
 			return err
+		}
+		if person := strings.TrimSpace(in.Person); person != "" {
+			i := slices.IndexFunc(wallet.Split.People, func(p Person) bool { return p.ID == person || p.Name == person })
+			if i < 0 {
+				return statusError{404, "找不到分账成员：" + person}
+			}
+			e.Shares = []Share{{PersonID: wallet.Split.People[i].ID, Amount: e.Settled}}
 		}
 		wallet.Expenses = append(wallet.Expenses, e)
 		saved, created = e, true
@@ -297,27 +303,4 @@ func (s server) apiDeleteExpense(w http.ResponseWriter, r *http.Request, a accou
 		return
 	}
 	reply(w, 200, struct{}{})
-}
-
-// hook accepts the same payload as POST /api/v1/expenses with the key in the URL,
-// for senders that cannot set headers.
-func (s server) hook(w http.ResponseWriter, r *http.Request) {
-	if a, ok := s.keyAccount(w, r.PathValue("token")); ok {
-		s.apiCreateExpense(w, r, a)
-	}
-}
-
-// readLenient decodes JSON but ignores unknown fields, since webhook senders often add their own.
-func readLenient(w http.ResponseWriter, r *http.Request, out any) bool {
-	t, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if t != "application/json" {
-		fail(w, 415, "需要 JSON 请求（Content-Type: application/json）")
-		return false
-	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	if d.Decode(out) != nil || d.Decode(&struct{}{}) != io.EOF {
-		fail(w, 400, "请求内容不是有效的 JSON")
-		return false
-	}
-	return true
 }

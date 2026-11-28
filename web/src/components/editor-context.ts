@@ -1,5 +1,5 @@
 import { createContext, use } from 'react'
-import type { Bill, Card, Expense, Perk, PerkType, Template } from '@/lib/model'
+import type { Bill, Card, Expense, Perk, PerkType, Person, Settlement, Template } from '@/lib/model'
 
 export type Editor =
   | { kind: 'card'; card?: Card; template?: Template; onSaved?: (card: Card) => void }
@@ -9,6 +9,8 @@ export type Editor =
   | { kind: 'bill'; bill?: Bill; cardId?: string; statement?: string }
   | { kind: 'fee'; card: Card; date: string }
   | { kind: 'template'; template?: Template }
+  | { kind: 'person'; person?: Person }
+  | { kind: 'settlement'; settlement?: Settlement; personId?: string }
 
 type Open = (e: Editor) => void
 export const EditorContext = createContext<{ open: Open; showPerk: (id: string) => void }>({ open: () => {}, showPerk: () => {} })

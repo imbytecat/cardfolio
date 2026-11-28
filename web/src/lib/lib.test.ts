@@ -4,6 +4,7 @@ import { dueAfter, feeDates, lastStatement, missingStatement } from './billing'
 import { amountInput, convert, decimalRate, money, parseAmount, rateFor } from './money'
 import { blankCard, blankSpec, emptyWallet, normalize, perkFromSpec, type Card, type Expense, type Perk, type Wallet } from './model'
 import { needText, periodAt, progress, ruleText, statusOf, suggestIcon, windowOf } from './perks'
+import { assign, balances, ledger, removePerson } from './split'
 import { cardFromTemplate, parseTemplates, perksFromTemplate, templateFromCard } from './templates'
 
 const card = (patch: Partial<Card> = {}): Card => ({ ...blankCard(), id: 'c1', bank: '工商银行', name: '白金', ...patch })
@@ -181,5 +182,35 @@ describe('wallet and templates', () => {
     expect(items.map((i) => i.kind)).toEqual(['bill', 'statement', 'fee', 'quota'])
     expect(items[0]).toMatchObject({ tone: 'danger', detail: '已逾期 25 天' })
     expect(items[3]).toMatchObject({ title: '贵宾厅', detail: '剩 6 次 · 到期清零' })
+  })
+})
+
+describe('split ledger', () => {
+  const people = [{ id: 'gf', name: '女朋友', color: 'rose' as const }, { id: 'mom', name: '妈妈', color: 'sky' as const }]
+  const base = wallet({
+    split: { enabled: true, people, settlements: [{ id: 's1', personId: 'gf', date: '2026-11-20', currency: 'CNY', amount: 5000, note: '微信转账' }] },
+    expenses: [
+      expense({ id: 'a', date: '2026-11-10', settled: 12000, original: 12000 }),
+      expense({ id: 'b', date: '2026-11-12', settled: 3000, original: 3000 }),
+      expense({ id: 'c', date: '2026-11-15', from: 'JPY', to: 'USD', original: 1000, settled: 667, rate: '0.00667', source: 'manual' }),
+    ],
+  })
+  test('assigning whole expenses and computing balances per currency', () => {
+    const w = assign(assign(base, ['a', 'c'], 'gf'), ['b'], 'mom')
+    const gf = balances(w).get('gf')!
+    expect(gf).toEqual([
+      { currency: 'CNY', owed: 12000, paid: 5000, left: 7000, count: 1 },
+      { currency: 'USD', owed: 667, paid: 0, left: 667, count: 1 },
+    ])
+    expect(balances(w).get('mom')).toEqual([{ currency: 'CNY', owed: 3000, paid: 0, left: 3000, count: 1 }])
+    expect(ledger(w, 'gf').map((r) => r.key)).toEqual(['s1', 'c:gf', 'a:gf'])
+    expect(assign(w, ['a'], null).expenses.find((e) => e.id === 'a')).not.toHaveProperty('shares')
+  })
+  test('removing a person drops their shares and repayments only', () => {
+    const w = removePerson(assign(assign(base, ['a'], 'gf'), ['b'], 'mom'), 'gf')
+    expect(w.split.people.map((p) => p.id)).toEqual(['mom'])
+    expect(w.split.settlements).toEqual([])
+    expect(w.expenses.find((e) => e.id === 'a')).not.toHaveProperty('shares')
+    expect(w.expenses.find((e) => e.id === 'b')?.shares).toEqual([{ personId: 'mom', amount: 3000 }])
   })
 })

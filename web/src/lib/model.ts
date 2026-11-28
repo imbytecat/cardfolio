@@ -74,7 +74,18 @@ export type Expense = {
   source: 'same' | 'manual' | 'market'
   /** Set on expenses pushed through the API: the caller's id (repeats are ignored) or `api-<id>`. */
   ref?: string
+  /** Parts of the billed amount (in `to`) owed by people in the split ledger. */
+  shares?: Share[]
 }
+
+export type PersonColor = 'rose' | 'amber' | 'emerald' | 'sky' | 'violet' | 'slate'
+export const personColors: PersonColor[] = ['rose', 'amber', 'emerald', 'sky', 'violet', 'slate']
+export type Person = { id: string; name: string; color: PersonColor }
+export type Share = { personId: string; amount: number }
+/** Money a person paid back. */
+export type Settlement = { id: string; personId: string; date: string; currency: string; amount: number; note: string }
+/** Optional cost-sharing ledger, e.g. for a supplementary card held by someone else. */
+export type Split = { enabled: boolean; people: Person[]; settlements: Settlement[] }
 
 /**
  * quota — an allowance you use up (6 lounge visits a year, $10 ride credit a month)
@@ -140,10 +151,12 @@ export type Wallet = {
   expenses: Expense[]
   perks: Perk[]
   templates: Template[]
+  split: Split
 }
 
 export const emptyWallet = (): Wallet => ({
   schema: 2, homeCurrency: 'CNY', cards: [], bills: [], expenses: [], perks: [], templates: [],
+  split: { enabled: false, people: [], settlements: [] },
 })
 
 /** Anything that is not a schema-2 wallet is treated as a fresh, empty one. */
@@ -156,6 +169,7 @@ export function normalize(raw: unknown): Wallet {
     homeCurrency: w.homeCurrency && isCurrency(w.homeCurrency) ? w.homeCurrency : 'CNY',
     cards: (w.cards ?? []).map((c) => ({ ...c, feeLog: c.feeLog ?? [] })),
     perks: (w.perks ?? []).map((p) => ({ ...p, excluded: p.excluded ?? [], logs: p.logs ?? [] })),
+    split: { enabled: !!w.split?.enabled, people: w.split?.people ?? [], settlements: w.split?.settlements ?? [] },
   }
 }
 

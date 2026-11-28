@@ -83,6 +83,7 @@ func TestAPIKeysAndExpenses(t *testing.T) {
 	other := twin
 	other.ID = "twin2"
 	w.Cards = append(w.Cards, twin, other)
+	w.Split = Split{Enabled: true, People: []Person{{ID: "gf", Name: "女朋友", Color: "rose"}}, Settlements: []Settlement{}}
 	put, _ := http.NewRequest("PUT", srv.URL+"/api/me/wallet", strings.NewReader(`{"data":`+mustJSON(t, w)+`}`))
 	put.Header.Set("Content-Type", "application/json")
 	put.Header.Set("If-Match", text(account["revision"]))
@@ -136,8 +137,13 @@ func TestAPIKeysAndExpenses(t *testing.T) {
 	call(anon, "POST", "/api/v1/expenses", `{"card":"icbc","amount":"1.234","name":"x"}`, token, 400)
 	call(anon, "POST", "/api/v1/expenses", `{"card":"icbc","amount":1,"account":"HKD","name":"x"}`, token, 400)
 	call(anon, "POST", "/api/v1/expenses", `{"card":"5555","amount":1,"name":"x"}`, token, 409)
-	call(anon, "POST", "/api/hook/"+token, `{"card":"twin","amount":"8","name":"便利店","source":"sms forwarder"}`, "", 201)
-	call(anon, "POST", "/api/hook/cf_bad", `{"card":"5555","amount":"8","name":"x"}`, "", 401)
+	call(anon, "POST", "/api/v1/expenses", `{"card":"twin","amount":"8","name":"便利店"}`, token, 201)
+	shared := expense(call(anon, "POST", "/api/v1/expenses", `{"card":"twin","amount":"66.60","name":"奶茶","person":"女朋友"}`, token, 201))
+	if len(shared.Shares) != 1 || shared.Shares[0].PersonID != "gf" || shared.Shares[0].Amount != 6660 {
+		t.Fatalf("person share %+v", shared.Shares)
+	}
+	call(anon, "POST", "/api/v1/expenses", `{"card":"twin","amount":"1","name":"x","person":"路人"}`, token, 404)
+	call(anon, "POST", "/api/v1/expenses", `{"card":"twin","amount":"8","name":"便利店","amout":"9"}`, token, 400) // typos are rejected, not ignored
 
 	listedExpenses, _ := http.NewRequest("GET", srv.URL+"/api/v1/expenses?card=icbc&from=2026-11-26", nil)
 	listedExpenses.Header.Set("Authorization", "Bearer "+token)
@@ -151,7 +157,7 @@ func TestAPIKeysAndExpenses(t *testing.T) {
 
 	// The browser's revision is stale now; the server kept every write and the wallet is still valid.
 	stored, _, _ := server{db: db}.loadWallet(1)
-	if len(stored.Expenses) != 1+4 || !stored.valid() {
+	if len(stored.Expenses) != 1+5 || !stored.valid() {
 		t.Fatalf("stored %d expenses", len(stored.Expenses))
 	}
 	call(anon, "DELETE", "/api/v1/expenses/"+same.ID, "", token, 200)

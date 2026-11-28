@@ -9,6 +9,7 @@ import { FeesPage } from '@/features/fees'
 import { OverviewPage } from '@/features/overview'
 import { PerksPage } from '@/features/perks'
 import { SettingsPage } from '@/features/settings'
+import { SplitPage } from '@/features/split'
 
 const root = createRootRoute({ component: Root })
 const overview = createRoute({ getParentRoute: () => root, path: '/', component: OverviewPage })
@@ -33,6 +34,12 @@ const bills = createRoute({
   component: BillsPage,
 })
 const fees = createRoute({ getParentRoute: () => root, path: '/fees', component: FeesPage })
+const split = createRoute({
+  getParentRoute: () => root,
+  path: '/split',
+  validateSearch: z.object({ person: z.string().optional() }),
+  component: SplitPage,
+})
 const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage })
 const fallback = createRoute({
   getParentRoute: () => root,
@@ -43,7 +50,7 @@ const fallback = createRoute({
 })
 
 export const router = createRouter({
-  routeTree: root.addChildren([overview, cards, card, perks, expenses, bills, fees, settings, fallback]),
+  routeTree: root.addChildren([overview, cards, card, perks, expenses, bills, fees, split, settings, fallback]),
   defaultPreload: 'intent',
   scrollRestoration: true,
 })

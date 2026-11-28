@@ -64,10 +64,42 @@ type Wallet struct {
 	Expenses     []Expense  `json:"expenses"`
 	Perks        []Perk     `json:"perks"`
 	Templates    []Template `json:"templates"`
+	Split        Split      `json:"split"`
+}
+
+// Split is the optional cost-sharing ledger: expenses (or parts of them) charged to
+// your card but owed by someone else, such as a supplementary card holder.
+type Split struct {
+	Enabled     bool         `json:"enabled"`
+	People      []Person     `json:"people"`
+	Settlements []Settlement `json:"settlements"`
+}
+
+type Person struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
+// Settlement records money a person paid back.
+type Settlement struct {
+	ID       string `json:"id"`
+	PersonID string `json:"personId"`
+	Date     string `json:"date"`
+	Currency string `json:"currency"`
+	Amount   int64  `json:"amount"`
+	Note     string `json:"note"`
+}
+
+// Share assigns part of an expense, in its settlement currency, to a person.
+type Share struct {
+	PersonID string `json:"personId"`
+	Amount   int64  `json:"amount"`
 }
 
 func emptyWallet() Wallet {
-	return Wallet{Schema: walletSchema, HomeCurrency: "CNY", Cards: []Card{}, Bills: []Bill{}, Expenses: []Expense{}, Perks: []Perk{}, Templates: []Template{}}
+	return Wallet{Schema: walletSchema, HomeCurrency: "CNY", Cards: []Card{}, Bills: []Bill{}, Expenses: []Expense{}, Perks: []Perk{}, Templates: []Template{},
+		Split: Split{People: []Person{}, Settlements: []Settlement{}}}
 }
 
 const maxAmount = 99_999_999_999
@@ -78,6 +110,7 @@ var (
 	networks   = []string{"Visa", "Mastercard", "Amex", "UnionPay", "JCB", "Discover", "Diners", "Other"}
 	themes     = []string{"obsidian", "graphite", "titanium", "midnight", "ocean", "emerald", "burgundy", "copper", "champagne", "aurora", "sakura"}
 	outcomes   = []string{"paid", "waived", "points"}
+	colors     = []string{"rose", "amber", "emerald", "sky", "violet", "slate"}
 )
 
 func dateOK(s string) bool {
@@ -183,9 +216,24 @@ func (w Wallet) valid() bool {
 			return false
 		}
 	}
+	people := map[string]bool{}
+	if len(w.Split.People) > 20 || len(w.Split.Settlements) > 5000 {
+		return false
+	}
+	for i, p := range w.Split.People {
+		if !fresh("person", p.ID) || !label(p.Name, 60) || !slices.Contains(colors, p.Color) || slices.ContainsFunc(w.Split.People[:i], func(o Person) bool { return o.Name == p.Name }) {
+			return false
+		}
+		people[p.ID] = true
+	}
+	for _, s := range w.Split.Settlements {
+		if !fresh("settlement", s.ID) || !people[s.PersonID] || !dateOK(s.Date) || !unitOK(s.Currency) || s.Amount <= 0 || !amount(s.Amount) || len(s.Note) > 280 {
+			return false
+		}
+	}
 	for _, e := range w.Expenses {
 		card, ok := cards[e.CardID]
-		if !fresh("expense", e.ID) || !ok || !slices.Contains(card.Currencies, e.To) || !e.valid() {
+		if !fresh("expense", e.ID) || !ok || !slices.Contains(card.Currencies, e.To) || !e.valid() || !sharesOK(e, people) {
 			return false
 		}
 	}
@@ -200,4 +248,19 @@ func (w Wallet) valid() bool {
 		}
 	}
 	return true
+}
+
+// sharesOK requires each share to name a known person once, and the shares to fit within the billed amount.
+func sharesOK(e Expense, people map[string]bool) bool {
+	if len(e.Shares) > 20 {
+		return false
+	}
+	total := int64(0)
+	for i, s := range e.Shares {
+		if !people[s.PersonID] || s.Amount <= 0 || slices.ContainsFunc(e.Shares[:i], func(o Share) bool { return o.PersonID == s.PersonID }) {
+			return false
+		}
+		total += s.Amount
+	}
+	return total <= e.Settled
 }

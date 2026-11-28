@@ -8,6 +8,8 @@ import { CardForm } from '@/features/forms/card-form'
 import { ExpenseForm } from '@/features/forms/expense-form'
 import { FeeForm } from '@/features/forms/fee-form'
 import { PerkForm, type PerkDraft } from '@/features/forms/perk-form'
+import { PersonForm } from '@/features/forms/person-form'
+import { SettlementForm } from '@/features/forms/settlement-form'
 import { TemplateForm } from '@/features/forms/template-form'
 import { UseForm } from '@/features/forms/use-form'
 import { EditorContext, type Editor } from '@/components/editor-context'
@@ -30,6 +32,10 @@ function heading(e: Editor): [string, string?] {
       return [`${e.card.bank} ${e.card.name}`, '记录本次年费的处理结果']
     case 'template':
       return [e.template ? '编辑模板' : '新建模板', '模板保存一款卡的资料和权益，用来快速添加卡片']
+    case 'person':
+      return [e.person ? '编辑成员' : '添加分账成员', '划给成员的消费会计入 TA 的待还金额']
+    case 'settlement':
+      return [e.settlement ? '编辑还款' : '记录还款', '收到还款后，对方的待还金额会相应减少']
   }
 }
 
@@ -75,6 +81,10 @@ function Body({ editor, close }: { editor: Editor; close: () => void }) {
       return <FeeForm card={editor.card} date={editor.date} onDone={close} />
     case 'template':
       return <TemplateForm template={editor.template} onDone={close} />
+    case 'person':
+      return <PersonForm person={editor.person} onDone={close} />
+    case 'settlement':
+      return <SettlementForm settlement={editor.settlement} personId={editor.personId} onDone={close} />
   }
 }
 

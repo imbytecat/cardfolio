@@ -271,7 +271,6 @@ func (s server) handler() http.Handler {
 	api.Handle("GET /api/v1/expenses", external(s.keyed(s.apiExpenses)))
 	api.Handle("POST /api/v1/expenses", external(s.keyed(s.apiCreateExpense)))
 	api.Handle("DELETE /api/v1/expenses/{id}", external(s.keyed(s.apiDeleteExpense)))
-	api.Handle("POST /api/hook/{token}", external(http.HandlerFunc(s.hook)))
 	walletHandler := func(w http.ResponseWriter, r *http.Request) {
 		if a, ok := s.current(w, r); ok {
 			if err := readWallet(s.db, &a); err != nil {

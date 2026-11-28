@@ -280,3 +280,9 @@
       linear-gradient(135deg, #fff1f3, #fbc8d3 50%, #f19bb1);
   }
 }
+
+/* Sonner injects unlayered styles with its own system font stack, which would beat anything inside
+   a cascade layer; keep toasts on the app's fonts (including Chinese) from outside the layers. */
+html [data-sonner-toaster] {
+  font-family: var(--font-sans);
+}

@@ -50,6 +50,8 @@ type Expense struct {
 	Source   string `json:"source"`
 	// Ref marks expenses pushed through the API: the caller's id (repeats are ignored) or "api-<id>".
 	Ref string `json:"ref,omitempty"`
+	// Shares assigns parts of the billed amount to people in the split ledger.
+	Shares []Share `json:"shares,omitempty"`
 }
 
 func (e Expense) valid() bool {

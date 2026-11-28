@@ -7,6 +7,7 @@ import { useEditor } from '@/components/editor-context'
 import { PageHeader, Panel, Section } from '@/components/page'
 import { CurrencySelect } from '@/components/pickers'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { useAccount, useAuth, useUpdate, useWallet } from '@/lib/api'
 import { today } from '@/lib/dates'
 import { regionName } from '@/lib/regions'
@@ -59,6 +60,12 @@ export function SettingsPage() {
           <Panel className="divide-y">
             <Row title="常用币种" description="用于折算待还总额">
               <CurrencySelect value={wallet.homeCurrency} onChange={(c) => void update((w) => ({ ...w, homeCurrency: c }), '已更新常用币种')} className="w-52" />
+            </Row>
+            <Row title="分账" description="把副卡或代付的消费划给家人朋友，记下谁还欠你多少。关闭后数据会保留">
+              <Switch
+                checked={wallet.split.enabled}
+                onCheckedChange={(on) => void update((w) => ({ ...w, split: { ...w.split, enabled: on } }), on ? '已开启分账，导航里多了“分账”' : '已关闭分账')}
+              />
             </Row>
           </Panel>
         </Section>
