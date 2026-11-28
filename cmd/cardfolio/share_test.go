@@ -78,6 +78,8 @@ func TestLinkedMembers(t *testing.T) {
 
 	ownerSession = register("owner@example.test", "", 200) // the first account may always sign up
 	w := sampleWallet()
+	w.Split.People[0].Name = "宝宝（私下的叫法）"
+	w.Split.Settlements[0].Note = "微信转账-只给自己看"
 	w.Expenses[0].Ref = "sms-secret"
 	w.Expenses = append(w.Expenses, Expense{ID: "mine", CardID: "icbc", Name: "自己的消费", Date: "2026-11-22", From: "CNY", To: "CNY", Original: 100, Settled: 100, Rate: "1", RateDate: "2026-11-22", Source: "same"})
 	do(ownerSession, "PUT", "/api/me/wallet", `{"data":`+mustJSON(t, w)+`}`, 200)
@@ -94,8 +96,9 @@ func TestLinkedMembers(t *testing.T) {
 	// Holding the link is what counts; an email address alone opens nothing.
 	register("gf@example.test", "", 403)
 	var info invite
-	if err := json.Unmarshal(do(visitor(), "GET", "/api/invites/"+token, "", 200), &info); err != nil || info.Owner != "owner@example.test" || info.Person.Name != "女朋友" {
-		t.Fatalf("invite info %+v %v", info, err)
+	raw := do(visitor(), "GET", "/api/invites/"+token, "", 200)
+	if err := json.Unmarshal(raw, &info); err != nil || info.Owner != "owner@example.test" || strings.Contains(string(raw), "宝宝") || strings.Contains(string(raw), "gf") {
+		t.Fatalf("invite info %s %v", raw, err) // the name the owner uses for them stays private
 	}
 	do(visitor(), "GET", "/api/invites/not-a-token", "", 404)
 	do(ownerSession, "POST", "/api/invites/"+token+"/accept", "", 400)
@@ -118,11 +121,14 @@ func TestLinkedMembers(t *testing.T) {
 		t.Fatalf("accepted view %+v", v)
 	}
 	ledger := v[0]
-	if len(ledger.Expenses) != 1 || ledger.Expenses[0].ID != "e1" || ledger.Expenses[0].Ref != "" || len(ledger.Expenses[0].Shares) != 1 || len(ledger.Settlements) != 1 {
+	if len(ledger.Expenses) != 1 || ledger.Expenses[0].ID != "e1" || ledger.Expenses[0].Ref != "" || len(ledger.Expenses[0].Shares) != 1 ||
+		ledger.Expenses[0].Shares[0].PersonID != memberID || len(ledger.Settlements) != 1 || ledger.Settlements[0].PersonID != memberID {
 		t.Fatalf("projected ledger %+v", ledger)
 	}
-	if raw := string(do(gf, "GET", "/api/me/split/shared", "", 200)); strings.Contains(raw, "8888") || strings.Contains(raw, "sms-secret") || strings.Contains(raw, "自己的消费") {
-		t.Fatal("member view exposes data beyond their shares")
+	for _, private := range []string{"8888", "sms-secret", "自己的消费", "宝宝", "只给自己看", `"gf"`} {
+		if raw := string(do(gf, "GET", "/api/me/split/shared", "", 200)); strings.Contains(raw, private) {
+			t.Fatalf("member view exposes %q: %s", private, raw)
+		}
 	}
 	var links []linkState
 	if err := json.Unmarshal(do(ownerSession, "GET", "/api/me/split/links", "", 200), &links); err != nil || len(links) != 1 || !links[0].Accepted || links[0].Member != "gf@example.test" || links[0].Expires != 0 {

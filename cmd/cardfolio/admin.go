@@ -58,19 +58,19 @@ func (s server) adminSystem(w http.ResponseWriter, _ *http.Request, _ account) {
 	reply(w, 200, map[string]any{"version": version, "started": started.Unix(), "databaseBytes": size, "secureCookie": s.secure})
 }
 
+// adminUser is what administrators see of an account: nothing from its wallet.
 type adminUser struct {
 	ID    int64  `json:"id"`
 	Email string `json:"email"`
 	Admin bool   `json:"admin"`
-	Cards int    `json:"cards"`
 	// LastSeen is the last sign-in within the session lifetime, or 0.
 	LastSeen int64 `json:"lastSeen"`
 }
 
 func (s server) adminUsers(w http.ResponseWriter, _ *http.Request, _ account) {
 	rows, err := s.db.Query(`SELECT a.id,a.email,EXISTS(SELECT 1 FROM admins d WHERE d.user_id=a.id),
-	  COALESCE(json_array_length(w.data,'$.cards'),0),COALESCE((SELECT max(expires) FROM sessions s WHERE s.user_id=a.id AND s.expires>?),0)
-	  FROM accounts a LEFT JOIN wallets w ON w.user_id=a.id ORDER BY a.id`, time.Now().Unix())
+	  COALESCE((SELECT max(expires) FROM sessions s WHERE s.user_id=a.id AND s.expires>?),0)
+	  FROM accounts a ORDER BY a.id`, time.Now().Unix())
 	if err != nil {
 		internal(w, err)
 		return
@@ -79,7 +79,7 @@ func (s server) adminUsers(w http.ResponseWriter, _ *http.Request, _ account) {
 	users := []adminUser{}
 	for rows.Next() {
 		var u adminUser
-		if err = rows.Scan(&u.ID, &u.Email, &u.Admin, &u.Cards, &u.LastSeen); err != nil {
+		if err = rows.Scan(&u.ID, &u.Email, &u.Admin, &u.LastSeen); err != nil {
 			internal(w, err)
 			return
 		}

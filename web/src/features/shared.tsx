@@ -4,20 +4,23 @@ import { ArrowRight, HandCoins } from 'lucide-react'
 import { NetworkBadge } from '@/components/card-face'
 import { Panel, Section, ToneBadge } from '@/components/page'
 import { Button } from '@/components/ui/button'
-import { useLinkActions, useSharedWithMe, type SharedLedger } from '@/lib/api'
+import { memberId, useLinkActions, useSharedWithMe, type SharedLedger } from '@/lib/api'
 import { formatDate } from '@/lib/dates'
 import { money } from '@/lib/money'
 import { balances, ledger } from '@/lib/split'
 import { cn } from '@/lib/utils'
 
-/** The split helpers work on anything shaped like a wallet's expenses and split ledger. */
-const asWallet = (view: SharedLedger) => ({ expenses: view.expenses, split: { enabled: true, people: [view.person], settlements: view.settlements } })
+/** The split helpers work on anything shaped like a wallet's expenses and split ledger; you are its only person. */
+const asWallet = (view: SharedLedger) => ({
+  expenses: view.expenses,
+  split: { enabled: true, people: [{ id: memberId, name: '我', color: 'slate' as const }], settlements: view.settlements },
+})
 
 function SharedLedgerCard({ view }: { view: SharedLedger }) {
   const { leave } = useLinkActions()
   const [confirming, setConfirming] = useState(false)
   const w = asWallet(view)
-  const rows = balances(w).get(view.person.id) ?? []
+  const rows = balances(w).get(memberId) ?? []
   const owed = rows.filter((b) => b.left > 0)
   const paid = rows.filter((b) => b.paid > 0)
   const entries = ledger(w)
@@ -26,9 +29,7 @@ function SharedLedgerCard({ view }: { view: SharedLedger }) {
     <Panel className="overflow-hidden">
       <div className="flex flex-wrap items-start gap-4 p-5">
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="truncate text-sm text-muted-foreground">
-            {view.owner} · 把你记作“{view.person.name}”
-          </p>
+          <p className="truncate text-sm text-muted-foreground">{view.owner} 记给你的账</p>
           <p className="pt-2 text-xs text-muted-foreground">你还欠 TA</p>
           {owed.length ? (
             owed.map((b, i) => (
@@ -65,13 +66,11 @@ function SharedLedgerCard({ view }: { view: SharedLedger }) {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{e.kind === 'share' ? e.expense.name : '你已还款'}</p>
-                  {c ? (
+                  {c && (
                     <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
                       <NetworkBadge network={c.network} className="h-4 w-6" />
                       {c.bank} {c.name}
                     </p>
-                  ) : (
-                    e.kind === 'settlement' && <p className="truncate text-xs text-muted-foreground">{e.settlement.note || '—'}</p>
                   )}
                 </div>
                 <div className="shrink-0 text-right">
@@ -110,7 +109,7 @@ export function SharedLedgers() {
 export function SharedSummary() {
   const shared = useSharedWithMe()
   const owing = (shared.data ?? []).flatMap((v) => {
-    const left = (balances(asWallet(v)).get(v.person.id) ?? []).filter((b) => b.left > 0)
+    const left = (balances(asWallet(v)).get(memberId) ?? []).filter((b) => b.left > 0)
     return left.length ? [{ id: v.id, owner: v.owner, left }] : []
   })
   if (!owing.length) return null

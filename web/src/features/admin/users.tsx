@@ -62,9 +62,7 @@ function UserRow({ user, self, mail }: { user: AdminUser; self: boolean; mail: b
           <span className="truncate">{user.email}</span>
           {self && <span className="shrink-0 font-normal text-muted-foreground">（你）</span>}
         </p>
-        <p className="truncate text-xs text-muted-foreground">
-          {user.cards ? `${user.cards} 张卡` : '还没有卡片'} · {seen}
-        </p>
+        <p className="truncate text-xs text-muted-foreground">{seen}</p>
       </div>
       {user.admin && <ToneBadge tone="info">管理员</ToneBadge>}
       <DropdownMenu>

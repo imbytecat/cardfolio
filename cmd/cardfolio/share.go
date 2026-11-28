@@ -16,7 +16,8 @@ import (
 // link. Whoever opens the link and accepts it gets a read-only view of what you charged to that
 // person and of their repayments. The link is the proof: emails are never trusted on their own,
 // since nothing verifies that an account really owns its address. The data stays in your
-// wallet; the member's view is projected from it on every read.
+// wallet; the member's view is projected from it on every read, and carries none of your own
+// annotations: not the name you gave the person, not your repayment notes.
 
 const inviteTTL = 7 * 24 * 60 * 60
 
@@ -86,8 +87,7 @@ func (s server) inviteMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	person := r.PathValue("person")
-	i := slices.IndexFunc(wallet.Split.People, func(p Person) bool { return p.ID == person })
-	if i < 0 {
+	if !slices.ContainsFunc(wallet.Split.People, func(p Person) bool { return p.ID == person }) {
 		fail(w, 404, "找不到这个成员")
 		return
 	}
@@ -127,7 +127,7 @@ func (s server) inviteMember(w http.ResponseWriter, r *http.Request) {
 	}
 	path := "/invite/" + token
 	if email != "" {
-		out.oneTimeLink = s.deliverLink(r.Context(), cfg, path, inviteEmail(cfg.SiteURL, email, a.Email, wallet.Split.People[i].Name, token))
+		out.oneTimeLink = s.deliverLink(r.Context(), cfg, path, inviteEmail(cfg.SiteURL, email, a.Email, token))
 	}
 	// The owner can always pass the link on themselves.
 	out.Path, out.URL = path, cfg.link(path)
@@ -158,13 +158,12 @@ func (s server) inviteInfo(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	i := slices.IndexFunc(wallet.Split.People, func(p Person) bool { return p.ID == person })
 	var email string
-	if i < 0 || s.db.QueryRow("SELECT email FROM accounts WHERE id=?", owner).Scan(&email) != nil {
+	if !slices.ContainsFunc(wallet.Split.People, func(p Person) bool { return p.ID == person }) || s.db.QueryRow("SELECT email FROM accounts WHERE id=?", owner).Scan(&email) != nil {
 		fail(w, 404, "邀请链接无效或已过期，请让对方重新生成")
 		return
 	}
-	reply(w, 200, invite{Owner: email, Person: wallet.Split.People[i]})
+	reply(w, 200, invite{Owner: email})
 }
 
 // acceptInvite links the signed-in account to the inviting ledger and uses up the link.
@@ -246,30 +245,33 @@ type sharedCard struct {
 	Network string `json:"network"`
 }
 
-// sharedLedger is what a linked member sees: only their own shares and repayments.
+// sharedLedger is what a linked member sees: only their own shares and repayments, with the
+// member always called memberID.
 type sharedLedger struct {
 	ID          int64        `json:"id"`
 	Owner       string       `json:"owner"`
-	Person      Person       `json:"person"`
 	Cards       []sharedCard `json:"cards"`
 	Expenses    []Expense    `json:"expenses"`
 	Settlements []Settlement `json:"settlements"`
 }
 
+// memberID replaces the owner's id for the person in a projected ledger.
+const memberID = "you"
+
 type invite struct {
-	Owner  string `json:"owner"`
-	Person Person `json:"person"`
+	Owner string `json:"owner"`
 }
 
-func project(w Wallet, person Person) sharedLedger {
-	view := sharedLedger{Person: person, Cards: []sharedCard{}, Expenses: []Expense{}, Settlements: []Settlement{}}
+func project(w Wallet, person string) sharedLedger {
+	view := sharedLedger{Cards: []sharedCard{}, Expenses: []Expense{}, Settlements: []Settlement{}}
 	used := map[string]bool{}
 	for _, e := range w.Expenses {
-		i := slices.IndexFunc(e.Shares, func(s Share) bool { return s.PersonID == person.ID })
+		i := slices.IndexFunc(e.Shares, func(s Share) bool { return s.PersonID == person })
 		if i < 0 {
 			continue
 		}
-		e.Shares, e.Ref = []Share{e.Shares[i]}, ""
+		// Neither the API reference nor how the rest of the expense was split.
+		e.Shares, e.Ref = []Share{{PersonID: memberID, Amount: e.Shares[i].Amount}}, ""
 		view.Expenses = append(view.Expenses, e)
 		used[e.CardID] = true
 	}
@@ -279,7 +281,8 @@ func project(w Wallet, person Person) sharedLedger {
 		}
 	}
 	for _, s := range w.Split.Settlements {
-		if s.PersonID == person.ID {
+		if s.PersonID == person {
+			s.PersonID, s.Note = memberID, "" // repayment notes are the owner's own
 			view.Settlements = append(view.Settlements, s)
 		}
 	}
@@ -320,11 +323,10 @@ func (s server) sharedWithMe(w http.ResponseWriter, r *http.Request) {
 			internal(w, err)
 			return
 		}
-		i := slices.IndexFunc(wallet.Split.People, func(p Person) bool { return p.ID == l.person })
-		if i < 0 {
+		if !slices.ContainsFunc(wallet.Split.People, func(p Person) bool { return p.ID == l.person }) {
 			continue // the owner removed this person; the link is pruned on their next save
 		}
-		view := project(wallet, wallet.Split.People[i])
+		view := project(wallet, l.person)
 		view.ID, view.Owner = l.id, l.email
 		shared = append(shared, view)
 	}

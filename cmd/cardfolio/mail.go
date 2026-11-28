@@ -191,9 +191,9 @@ func welcomeEmail(siteURL, to, admin, token string) Message {
 	return Message{To: to, Subject: "你的 Cardfolio 账户已创建", Text: strings.Join(lines, "\n\n") + "\n\n" + link + "\n", HTML: layout(lines, link, "设置密码")}
 }
 
-func inviteEmail(siteURL, to, owner, name, token string) Message {
+func inviteEmail(siteURL, to, owner, token string) Message {
 	link := siteURL + "/invite/" + token
-	lines := []string{"你好，", owner + " 在 Cardfolio 把你加为分账成员（记作“" + name + "”）。", "打开下面的链接，登录或注册后接受邀请，就能查看 TA 划给你的消费、你的还款和待还金额。链接 7 天内有效，只能使用一次。"}
+	lines := []string{"你好，", owner + " 在 Cardfolio 邀请你查看 TA 记给你的分账。", "打开下面的链接，登录或注册后接受邀请，就能查看 TA 划给你的消费、你的还款和待还金额。链接 7 天内有效，只能使用一次。"}
 	return Message{To: to, Subject: owner + " 邀请你查看分账", Text: strings.Join(lines, "\n\n") + "\n\n" + link + "\n", HTML: layout(lines, link, "查看邀请")}
 }
 

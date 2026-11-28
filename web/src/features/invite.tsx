@@ -1,7 +1,6 @@
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { HandCoins, Link2Off } from 'lucide-react'
 import { toast } from 'sonner'
-import { PersonAvatar } from '@/components/person-avatar'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useAccount, useAuth, useInvite, useLinkActions } from '@/lib/api'
@@ -39,21 +38,16 @@ export function InvitePage() {
         </div>
       </AuthFrame>
     )
-  const { owner, person } = info.data
+  const { owner } = info.data
   return (
     <AuthFrame>
       <div className="w-full max-w-sm space-y-6">
         <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            <span className="grid size-10 place-items-center rounded-2xl bg-info/10 text-info">
-              <HandCoins className="size-5" />
-            </span>
-            <PersonAvatar person={person} className="size-10 text-base" />
-          </div>
+          <span className="grid size-10 place-items-center rounded-2xl bg-info/10 text-info">
+            <HandCoins className="size-5" />
+          </span>
           <h1 className="text-2xl font-semibold tracking-tight break-all">{owner} 邀请你查看分账</h1>
-          <p className="text-sm text-muted-foreground">
-            TA 把你记作“{person.name}”。接受后，你可以在自己的账户里查看 TA 划给你的消费、你的还款和待还金额；TA 看不到你的卡包。
-          </p>
+          <p className="text-sm text-muted-foreground">接受后，你可以在自己的账户里查看 TA 划给你的消费、你的还款和待还金额；TA 看不到你的卡包。</p>
         </div>
         {account.data ? (
           <div className="space-y-3">

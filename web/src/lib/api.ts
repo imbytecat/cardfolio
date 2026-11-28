@@ -2,7 +2,7 @@ import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from
 import { toast } from 'sonner'
 import { today } from './dates'
 import { convert, decimalRate } from './money'
-import { normalize, type Expense, type Network, type Person, type Settlement, type Wallet } from './model'
+import { normalize, type Expense, type Network, type Settlement, type Wallet } from './model'
 
 export type Account = { email: string; admin: boolean; revision: string; data: Wallet }
 
@@ -218,9 +218,13 @@ export function useKeyActions() {
 /** `email` is where the invite was sent, `member` the account that accepted; `expires` is 0 when no link is live. */
 export type LinkState = { personId: string; email: string; accepted: boolean; member: string; expires: number }
 export type SharedCard = { id: string; bank: string; name: string; network: Network }
-/** Read-only view of someone else's split ledger: only what they charged to you. */
-export type SharedLedger = { id: number; owner: string; person: Person; cards: SharedCard[]; expenses: Expense[]; settlements: Settlement[] }
-export type Invite = { owner: string; person: Person }
+/**
+ * Read-only view of someone else's split ledger: only what they charged to you, with you always
+ * called `memberId` and none of the owner's own notes.
+ */
+export type SharedLedger = { id: number; owner: string; cards: SharedCard[]; expenses: Expense[]; settlements: Settlement[] }
+export const memberId = 'you'
+export type Invite = { owner: string }
 
 export const useSplitLinks = (enabled = true) =>
   useQuery({ queryKey: ['links'], queryFn: () => request<LinkState[]>('me/split/links'), enabled })
@@ -273,8 +277,8 @@ export function useAccountActions() {
   }
 }
 
-/** `lastSeen` is the last sign-in within the past 30 days, or 0. */
-export type AdminUser = { id: number; email: string; admin: boolean; cards: number; lastSeen: number }
+/** What administrators see of an account (nothing from its wallet); `lastSeen` is the last sign-in within 30 days, or 0. */
+export type AdminUser = { id: number; email: string; admin: boolean; lastSeen: number }
 export type AdminSystem = { version: string; started: number; databaseBytes: number; secureCookie: boolean }
 /** A new account and how its set-password link went out. */
 export type CreatedUser = OneTimeLink & { user: AdminUser }

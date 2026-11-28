@@ -110,7 +110,7 @@ func fakeSMTP(t *testing.T) (int, chan string) {
 func TestSMTPMail(t *testing.T) {
 	port, session := fakeSMTP(t)
 	cfg := MailSettings{Provider: "smtp", From: "noreply@example.test", FromName: "卡簿", SMTPHost: "127.0.0.1", SMTPPort: port, SMTPSecurity: "none"}
-	if err := sendSMTP(context.Background(), cfg, inviteEmail("https://cards.example.test", "to@example.test", "owner@example.test", "女朋友", "abc")); err != nil {
+	if err := sendSMTP(context.Background(), cfg, inviteEmail("https://cards.example.test", "to@example.test", "owner@example.test", "abc")); err != nil {
 		t.Fatal(err)
 	}
 	got := <-session

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { formatDistanceToNowStrict } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
-import { CircleCheck, CreditCard, Download, Info, Mail, TriangleAlert, UserCheck, Users, type LucideIcon } from 'lucide-react'
+import { CircleCheck, Database, Download, Info, Mail, TriangleAlert, UserCheck, Users, type LucideIcon } from 'lucide-react'
 import { PageHeader, Panel, Section } from '@/components/page'
 import { Button } from '@/components/ui/button'
 import { useAdminSystem, useAdminUsers, useSiteSettings, type AdminSystem, type SiteSettingsView } from '@/lib/api'
@@ -98,7 +98,6 @@ export function AdminOverviewPage() {
   const list = users.data ?? []
   const admins = list.filter((u) => u.admin).length
   const active = list.filter((u) => u.lastSeen > 0).length
-  const cards = list.reduce((n, u) => n + u.cards, 0)
   const error = users.error ?? settings.error ?? system.error
   return (
     <>
@@ -107,7 +106,7 @@ export function AdminOverviewPage() {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat icon={Users} label="用户" value={users.data ? list.length : '—'} hint={users.data ? `${admins} 位管理员` : undefined} />
           <Stat icon={UserCheck} label="近 30 天登录" value={users.data ? active : '—'} />
-          <Stat icon={CreditCard} label="卡片" value={users.data ? cards : '—'} hint="所有用户合计" />
+          <Stat icon={Database} label="数据库" value={system.data ? bytes(system.data.databaseBytes) : '—'} hint="记得定期备份" />
           <Stat icon={Mail} label="邮件" value={settings.data ? (settings.data.mailReady ? '已启用' : '未配置') : '—'} />
         </div>
         {error && <p className="text-sm text-destructive">{error.message}</p>}
@@ -134,7 +133,6 @@ export function AdminOverviewPage() {
             <Panel className="divide-y overflow-hidden">
               <Row label="版本">{system.data.version}</Row>
               <Row label="已运行">{formatDistanceToNowStrict(new Date(system.data.started * 1000), { locale: zhCN })}</Row>
-              <Row label="数据库">{bytes(system.data.databaseBytes)}</Row>
             </Panel>
           </Section>
         )}

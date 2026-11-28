@@ -64,7 +64,7 @@ export function LinkForm({ person, onDone }: { person: Person; onDone: () => voi
               </li>
               <li className="flex gap-2">
                 <ShieldCheck className="mt-0.5 size-4 shrink-0" />
-                对方只能查看，看不到你的其他消费和卡号；任何一方都可以随时解除关联。
+                TA 只能查看划给 TA 的消费（说明、日期、金额、哪张卡）和还款金额；看不到你给 TA 起的名字、还款备注、你的其他消费和卡号。任何一方都可以随时解除关联。
               </li>
             </ul>
             {!link?.accepted && mail && (

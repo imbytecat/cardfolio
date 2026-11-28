@@ -278,7 +278,7 @@ func TestSettingsAndEmail(t *testing.T) {
 		t.Fatalf("invite %+v", sentInvite)
 	}
 	invite := receive(t, sent)
-	if invite.To != "gf@example.test" || !strings.Contains(invite.Subject, "admin@example.test") || !strings.Contains(invite.Text, "女朋友") || !strings.Contains(invite.Text, sentInvite.URL) {
+	if invite.To != "gf@example.test" || !strings.Contains(invite.Subject, "admin@example.test") || strings.Contains(invite.Text, "女朋友") || !strings.Contains(invite.Text, sentInvite.URL) {
 		t.Fatalf("invite email %+v", invite)
 	}
 	call(browser(), "POST", "/api/register", `{"email":"gf@example.test","password":"gf-password"}`, 403)
