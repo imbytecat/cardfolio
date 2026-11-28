@@ -1,0 +1,35 @@
+[tools]
+go = "1.27.3"
+node = "24.22.2"
+
+[tasks.setup]
+description = "Install project dependencies"
+run = ["npm ci --prefix web", "go mod download"]
+
+[tasks.dev]
+description = "Run the Go API and Vite development server"
+depends = ["dev:api", "dev:web"]
+
+[tasks."dev:api"]
+hide = true
+run = "go build -o bin/cardfolio ./cmd/cardfolio && exec ./bin/cardfolio"
+
+[tasks."dev:web"]
+hide = true
+run = "npm run dev --prefix web"
+
+[tasks.build]
+description = "Build the web client and server"
+run = ["npm run build --prefix web", "go build -o bin/cardfolio ./cmd/cardfolio"]
+
+[tasks.test]
+description = "Test the API and type-check the web client"
+run = ["go test ./...", "npm test --prefix web", "npm run check --prefix web", "npm run lint --prefix web"]
+
+[tasks.start]
+description = "Serve the production build"
+run = "./bin/cardfolio"
+
+[tasks.catalog]
+description = "Refresh the card artwork directory"
+run = "node scripts/update-catalog.mjs"
