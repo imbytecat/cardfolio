@@ -57,6 +57,8 @@ func TestPasswordAndDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(laptop, "/api/me/delete", `{"password":"old-password"}`, 403)
+	call(laptop, "/api/me/delete", `{"password":"new-password"}`, 409) // the only administrator cannot leave others behind
+	call(laptop, "/api/admin/users/2/role", `{"admin":true}`, 200)
 	call(laptop, "/api/me/delete", `{"password":"new-password"}`, 200)
 	call(laptop, "/api/me/wallet", "", 401)
 	call(phone, "/api/me/wallet", "", 401)

@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/go-chi/httprate v0.16.1
+	github.com/wneessen/go-mail v0.8.2
 	golang.org/x/crypto v0.59.0
 	golang.org/x/text v0.44.0
 	modernc.org/sqlite v1.63.0

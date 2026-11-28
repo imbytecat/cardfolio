@@ -4,7 +4,7 @@ import { today } from './dates'
 import { convert, decimalRate } from './money'
 import { normalize, type Expense, type Network, type Person, type Settlement, type Wallet } from './model'
 
-type Account = { email: string; revision: string; data: Wallet }
+type Account = { email: string; admin: boolean; revision: string; data: Wallet }
 
 class APIError extends Error {
   readonly status: number
@@ -110,17 +110,19 @@ function forgetAccountData(client: QueryClient) {
   client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'account' })
 }
 
+function signedIn(client: QueryClient, a: Account) {
+  forgetAccountData(client)
+  const account: Account = { ...a, data: normalize(a.data) }
+  client.setQueryData(accountQuery.queryKey, account)
+  tabs?.postMessage('auth')
+}
+
 export function useAuth() {
   const client = useQueryClient()
   const signIn = useMutation({
     mutationFn: ({ mode, email, password }: { mode: 'login' | 'register'; email: string; password: string }) =>
       request<Account>(mode, { method: 'POST', body: { email, password } }),
-    onSuccess: (a) => {
-      const account: Account = { ...a, data: normalize(a.data) }
-      forgetAccountData(client)
-      client.setQueryData<Account | null>(accountQuery.queryKey, account)
-      tabs?.postMessage('auth')
-    },
+    onSuccess: (a) => signedIn(client, a),
   })
   const signOut = useMutation({
     mutationFn: () => request('logout', { method: 'POST' }),
@@ -132,6 +134,23 @@ export function useAuth() {
     onError: (e) => toast.error(e.message),
   })
   return { signIn, signOut }
+}
+
+/** What the sign-in page needs to know: whether sign-up is open and whether email works. */
+export const usePublicConfig = () =>
+  useQuery({ queryKey: ['config'], queryFn: () => request<{ registration: boolean; mail: boolean }>('config'), staleTime: 60_000 })
+
+export function usePasswordReset() {
+  const client = useQueryClient()
+  return {
+    /** Emails a reset link; the server answers the same for unknown addresses. */
+    forgot: useMutation({ mutationFn: (email: string) => request('password/forgot', { method: 'POST', body: { email } }) }),
+    /** Sets a new password from an emailed link and signs this browser in. */
+    reset: useMutation({
+      mutationFn: (body: { token: string; password: string }) => request<Account>('password/reset', { method: 'POST', body }),
+      onSuccess: (a) => signedIn(client, a),
+    }),
+  }
 }
 
 /** Sums amounts in several currencies into `home` with today's reference rates. */
@@ -204,8 +223,9 @@ export function useLinkActions() {
   const onError = (e: Error) => toast.error(e.message)
   return {
     invite: useMutation({
-      mutationFn: ({ personId, email }: { personId: string; email: string }) => request<LinkState>(`me/split/links/${personId}`, { method: 'PUT', body: { email } }),
-      onSuccess: done('links', '邀请已发出，对方登录后接受即可'),
+      mutationFn: ({ personId, email }: { personId: string; email: string }) =>
+        request<LinkState & { emailed: boolean }>(`me/split/links/${personId}`, { method: 'PUT', body: { email } }),
+      onSuccess: (link) => done('links', link.emailed ? `邀请邮件已发到 ${link.email}` : '已发出邀请，对方用这个邮箱登录后接受即可')(),
     }),
     unlink: useMutation({ mutationFn: (personId: string) => request(`me/split/links/${personId}`, { method: 'DELETE' }), onSuccess: done('links', '已取消关联'), onError }),
     accept: useMutation({ mutationFn: (id: number) => request(`me/split/shared/${id}/accept`, { method: 'POST' }), onSuccess: done('shared', '已接受，可以查看对方记给你的账了'), onError }),
@@ -228,5 +248,69 @@ export function useAccountActions() {
         tabs?.postMessage('auth')
       },
     }),
+  }
+}
+
+export type AdminUser = { id: number; email: string; admin: boolean; cards: number }
+export type MailProvider = '' | 'smtp' | 'cloudflare'
+export type MailSettings = {
+  provider: MailProvider
+  from: string
+  fromName: string
+  smtpHost: string
+  smtpPort: number
+  smtpUser: string
+  /** Write-only: blank keeps the saved password. */
+  smtpPassword: string
+  smtpSecurity: 'tls' | 'starttls' | 'none'
+  cfAccount: string
+  /** Write-only: blank keeps the saved token. */
+  cfToken: string
+}
+export type SiteSettings = { siteURL: string; registration: boolean; mail: MailSettings }
+export type SiteSettingsView = SiteSettings & { smtpPasswordSet: boolean; cfTokenSet: boolean; mailReady: boolean }
+
+export const useAdminUsers = () => useQuery({ queryKey: ['admin', 'users'], queryFn: () => request<AdminUser[]>('admin/users') })
+export const useSiteSettings = () => useQuery({ queryKey: ['admin', 'settings'], queryFn: () => request<SiteSettingsView>('admin/settings') })
+
+/** The saved settings as a request body; secrets stay blank so the server keeps them. */
+export const settingsBody = ({ siteURL, registration, mail }: SiteSettings): SiteSettings => ({ siteURL, registration, mail })
+
+export function useAdminActions() {
+  const client = useQueryClient()
+  const users = () => client.invalidateQueries({ queryKey: ['admin', 'users'] })
+  const onError = (e: Error) => toast.error(e.message)
+  return {
+    setRole: useMutation({
+      mutationFn: ({ id, admin }: { id: number; admin: boolean }) => request(`admin/users/${id}/role`, { method: 'POST', body: { admin } }),
+      onSuccess: (_, { admin }) => {
+        void users()
+        // Demoting yourself takes the admin page away.
+        void client.invalidateQueries({ queryKey: ['account'] })
+        toast.success(admin ? '已设为管理员' : '已取消管理员')
+      },
+      onError,
+    }),
+    resetPassword: useMutation({
+      mutationFn: (id: number) => request<{ emailed: boolean; password?: string }>(`admin/users/${id}/reset`, { method: 'POST' }),
+      onError,
+    }),
+    deleteUser: useMutation({
+      mutationFn: (id: number) => request(`admin/users/${id}`, { method: 'DELETE' }),
+      onSuccess: () => {
+        void users()
+        toast.success('用户已删除')
+      },
+      onError,
+    }),
+    save: useMutation({
+      mutationFn: (body: SiteSettings) => request<SiteSettingsView>('admin/settings', { method: 'PUT', body }),
+      onSuccess: (view) => {
+        client.setQueryData(['admin', 'settings'], view)
+        void client.invalidateQueries({ queryKey: ['config'] })
+      },
+      onError,
+    }),
+    testMail: useMutation({ mutationFn: () => request('admin/mail/test', { method: 'POST' }), onError }),
   }
 }

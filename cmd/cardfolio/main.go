@@ -33,6 +33,8 @@ type server struct {
 	secure bool
 	// rates fetches reference FX quotes; tests replace it with a fixed table.
 	rates func(ctx context.Context, base, date string) (map[string]fxQuote, error)
+	// deliver replaces the mail providers in tests.
+	deliver func(ctx context.Context, cfg MailSettings, m Message) error
 }
 type account struct {
 	ID      int64
@@ -101,10 +103,10 @@ func readWallet(reader walletReader, a *account) error {
 	return err
 }
 func revision(user, version int64) string { return fmt.Sprintf(`"wallet-%d-%d"`, user, version) }
-func envelope(w http.ResponseWriter, a account) {
+func (s server) envelope(w http.ResponseWriter, a account) {
 	tag := revision(a.ID, a.Version)
 	w.Header().Set("ETag", tag)
-	reply(w, 200, map[string]any{"email": a.Email, "version": a.Version, "revision": tag, "data": a.Data})
+	reply(w, 200, map[string]any{"email": a.Email, "admin": s.isAdmin(a.ID), "version": a.Version, "revision": tag, "data": a.Data})
 }
 func (s server) setCookie(w http.ResponseWriter, r *http.Request, value string, age int) {
 	http.SetCookie(w, &http.Cookie{Name: "cardfolio_session", Value: value, Path: "/", MaxAge: age, HttpOnly: true, Secure: s.secure || r.TLS != nil, SameSite: http.SameSiteLaxMode})
@@ -123,6 +125,10 @@ func (s server) auth(w http.ResponseWriter, r *http.Request) {
 	}
 	a := account{Email: email}
 	registering := r.URL.Path == "/api/register"
+	if registering && !s.mayRegister(email) {
+		fail(w, 403, "注册未开放，请联系管理员")
+		return
+	}
 	var password []byte
 	if registering {
 		password, err = bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
@@ -166,31 +172,51 @@ func (s server) auth(w http.ResponseWriter, r *http.Request) {
 			internal(w, err)
 			return
 		}
+		if err = promoteFirstAccount(tx); err != nil {
+			internal(w, err)
+			return
+		}
 	}
+	s.finishSignIn(w, r, tx, a)
+}
+
+// finishSignIn opens a session inside tx, commits, sets the cookie and replies with the account.
+func (s server) finishSignIn(w http.ResponseWriter, r *http.Request, tx *sql.Tx, a account) {
 	var key [32]byte
 	rand.Read(key[:])
 	token := hex.EncodeToString(key[:])
 	hash := sha256.Sum256([]byte(token))
 	const ttl = 30 * 24 * 60 * 60
 	now := time.Now().Unix()
-	if _, err = tx.Exec("DELETE FROM sessions WHERE expires<=? OR token=?", now, sessionHash(r)); err != nil {
+	if _, err := tx.Exec("DELETE FROM sessions WHERE expires<=? OR token=?", now, sessionHash(r)); err != nil {
 		internal(w, err)
 		return
 	}
-	if _, err = tx.Exec("INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)", hash[:], a.ID, now+ttl); err != nil {
+	if _, err := tx.Exec("INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)", hash[:], a.ID, now+ttl); err != nil {
 		internal(w, err)
 		return
 	}
-	if err = readWallet(tx, &a); err != nil {
+	if err := readWallet(tx, &a); err != nil {
 		internal(w, err)
 		return
 	}
-	if err = tx.Commit(); err != nil {
+	if err := tx.Commit(); err != nil {
 		internal(w, err)
 		return
 	}
 	s.setCookie(w, r, token, ttl)
-	envelope(w, a)
+	s.envelope(w, a)
+}
+
+// mayRegister allows sign-ups while registration is open, and always for emails with a pending split invite.
+func (s server) mayRegister(email string) bool {
+	cfg, err := s.settings()
+	if err == nil && cfg.Registration {
+		return true
+	}
+	// With no accounts left nobody could reopen registration, so the first sign-up is always allowed.
+	var allowed bool
+	return s.db.QueryRow("SELECT NOT EXISTS(SELECT 1 FROM accounts) OR EXISTS(SELECT 1 FROM split_links WHERE email=? AND member_id IS NULL)", email).Scan(&allowed) == nil && allowed
 }
 
 func (s server) save(w http.ResponseWriter, r *http.Request) {
@@ -267,11 +293,21 @@ func (s server) handler() http.Handler {
 	sensitive := limit(30, "尝试次数过多，请稍后再试")
 	api.Handle("POST /api/me/password", sensitive(http.HandlerFunc(s.changePassword)))
 	api.Handle("POST /api/me/delete", sensitive(http.HandlerFunc(s.deleteAccount)))
+	api.HandleFunc("GET /api/config", s.publicConfig)
+	api.Handle("POST /api/password/forgot", sensitive(http.HandlerFunc(s.forgotPassword)))
+	api.Handle("POST /api/password/reset", sensitive(http.HandlerFunc(s.resetWithToken)))
+	api.HandleFunc("GET /api/admin/users", s.admin(s.adminUsers))
+	api.HandleFunc("POST /api/admin/users/{id}/role", s.admin(s.setRole))
+	api.Handle("POST /api/admin/users/{id}/reset", sensitive(s.admin(s.adminReset)))
+	api.HandleFunc("DELETE /api/admin/users/{id}", s.admin(s.adminDeleteUser))
+	api.HandleFunc("GET /api/admin/settings", s.admin(s.adminSettings))
+	api.HandleFunc("PUT /api/admin/settings", s.admin(s.updateSettings))
+	api.Handle("POST /api/admin/mail/test", sensitive(s.admin(s.testMail)))
 	api.HandleFunc("GET /api/me/keys", s.listKeys)
 	api.HandleFunc("POST /api/me/keys", s.createKey)
 	api.HandleFunc("DELETE /api/me/keys/{id}", s.deleteKey)
 	api.HandleFunc("GET /api/me/split/links", s.splitLinks)
-	api.HandleFunc("PUT /api/me/split/links/{person}", s.inviteMember)
+	api.Handle("PUT /api/me/split/links/{person}", sensitive(http.HandlerFunc(s.inviteMember)))
 	api.HandleFunc("DELETE /api/me/split/links/{person}", s.unlinkMember)
 	api.HandleFunc("GET /api/me/split/shared", s.sharedWithMe)
 	api.HandleFunc("POST /api/me/split/shared/{id}/accept", s.acceptInvite)
@@ -287,7 +323,7 @@ func (s server) handler() http.Handler {
 				internal(w, err)
 				return
 			}
-			envelope(w, a)
+			s.envelope(w, a)
 		}
 	}
 	api.HandleFunc("GET /api/me/wallet", walletHandler)
@@ -326,12 +362,25 @@ func spa(assets fs.FS) http.Handler {
 
 var version = "dev"
 
+const usage = `用法：
+  cardfolio                          启动服务
+  cardfolio reset-password <邮箱>    生成临时密码，并让该账户所有设备下线
+  cardfolio make-admin <邮箱>        把账户设为管理员
+  cardfolio -version                 显示版本
+`
+
 func main() {
 	showVersion := flag.Bool("version", false, "print the Cardfolio version")
+	flag.Usage = func() { fmt.Fprint(flag.CommandLine.Output(), usage) }
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("Cardfolio", version)
 		return
+	}
+	args := flag.Args()
+	if len(args) > 0 && (len(args) != 2 || (args[0] != "reset-password" && args[0] != "make-admin")) {
+		flag.Usage()
+		os.Exit(2)
 	}
 
 	path := os.Getenv("CARDFOLIO_DB")
@@ -343,12 +392,20 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	if args := flag.Args(); len(args) == 2 && args[0] == "reset-password" {
-		password, err := resetPassword(db, args[1])
+	if len(args) == 2 {
+		email := strings.ToLower(strings.TrimSpace(args[1]))
+		if args[0] == "make-admin" {
+			if err := makeAdmin(db, email); err != nil {
+				log.Fatal(err)
+			}
+			fmt.Printf("%s 已是管理员。\n", email)
+			return
+		}
+		password, err := resetPassword(db, email)
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("已重置 %s 的密码，临时密码：%s\n请登录后在“设置”里修改。\n", strings.ToLower(strings.TrimSpace(args[1])), password)
+		fmt.Printf("已重置 %s 的密码，临时密码：%s\n请登录后在“设置”里修改。\n", email, password)
 		return
 	}
 	addr := os.Getenv("CARDFOLIO_ADDR")

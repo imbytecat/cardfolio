@@ -77,13 +77,25 @@ func (s server) inviteMember(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "找不到这个成员")
 		return
 	}
+	var previous string
+	_ = s.db.QueryRow("SELECT email FROM split_links WHERE owner_id=? AND person_id=?", a.ID, person).Scan(&previous)
 	_, err = s.db.Exec(`INSERT INTO split_links(owner_id,person_id,email,member_id,created) VALUES(?,?,?,NULL,?)
 	  ON CONFLICT(owner_id,person_id) DO UPDATE SET email=excluded.email, member_id=NULL, created=excluded.created`, a.ID, person, email, time.Now().Unix())
 	if err != nil {
 		internal(w, err)
 		return
 	}
-	reply(w, 200, linkState{person, email, false})
+	// Only a new address gets an email, so saving the same invite again does not resend it.
+	cfg, err := s.settings()
+	emailed := err == nil && cfg.mailReady() && previous != email
+	if emailed {
+		i := slices.IndexFunc(wallet.Split.People, func(p Person) bool { return p.ID == person })
+		s.sendLater(inviteEmail(cfg.SiteURL, email, a.Email, wallet.Split.People[i].Name))
+	}
+	reply(w, 200, struct {
+		linkState
+		Emailed bool `json:"emailed"`
+	}{linkState{person, email, false}, emailed})
 }
 
 func (s server) unlinkMember(w http.ResponseWriter, r *http.Request) {

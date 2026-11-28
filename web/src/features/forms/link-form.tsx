@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { DialogClose } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { useLinkActions, useSplitLinks } from '@/lib/api'
+import { useLinkActions, usePublicConfig, useSplitLinks } from '@/lib/api'
 import type { Person } from '@/lib/model'
 import { FormBody, FormField } from './shared'
 
@@ -14,6 +14,7 @@ export function LinkForm({ person, onDone }: { person: Person; onDone: () => voi
   const links = useSplitLinks()
   const { invite, unlink } = useLinkActions()
   const link = links.data?.find((l) => l.personId === person.id)
+  const mail = usePublicConfig().data?.mail
   const [email, setEmail] = useState('')
 
   return (
@@ -45,7 +46,12 @@ export function LinkForm({ person, onDone }: { person: Person; onDone: () => voi
           </li>
         </ul>
         {!link && (
-          <FormField label="对方的账号邮箱" htmlFor="link-email" error={invite.error?.message}>
+          <FormField
+            label="对方的账号邮箱"
+            htmlFor="link-email"
+            error={invite.error?.message}
+            hint={mail ? '会给这个邮箱发一封邀请邮件。' : '站点没有配置邮件，请自己告诉对方用这个邮箱登录或注册。'}
+          >
             <Input id="link-email" type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="her@example.com" />
           </FormField>
         )}

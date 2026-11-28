@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
   ChevronsUpDown, Ellipsis, Gift, HandCoins, LayoutDashboard, LogOut, Monitor, Moon, Plus, ReceiptText, Settings,
-  ShoppingBag, Sun, WalletCards, type LucideIcon,
+  ShieldCheck, ShoppingBag, Sun, WalletCards, type LucideIcon,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useEditor } from '@/components/editor-context'
@@ -91,7 +91,7 @@ function UserMenu({ email }: { email: string }) {
   )
 }
 
-function AppSidebar({ email }: { email: string }) {
+function AppSidebar({ email, admin }: { email: string; admin: boolean }) {
   const wallet = useWallet()
   const nav = useNav()
   const active = useActive()
@@ -141,6 +141,14 @@ function AppSidebar({ email }: { email: string }) {
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
+          {admin && (
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={active('/admin')} tooltip="管理" render={<Link to="/admin" onClick={() => setOpenMobile(false)} />}>
+                <ShieldCheck />
+                <span>管理</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
           <SidebarMenuItem>
             <SidebarMenuButton isActive={active('/settings')} tooltip="设置" render={<Link to="/settings" onClick={() => setOpenMobile(false)} />}>
               <Settings />
@@ -210,11 +218,11 @@ function TabBar() {
   )
 }
 
-export function AppShell({ email, children }: { email: string; children: ReactNode }) {
+export function AppShell({ email, admin, children }: { email: string; admin: boolean; children: ReactNode }) {
   return (
     <EditorProvider>
       <SidebarProvider>
-        <AppSidebar email={email} />
+        <AppSidebar email={email} admin={admin} />
         <SidebarInset className="min-w-0">
           <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 rounded-t-[inherit] border-b border-border/60 bg-background/80 px-4 backdrop-blur-xl md:px-6">
             <SidebarTrigger className="-ml-1 hidden md:inline-flex" />

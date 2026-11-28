@@ -1,12 +1,14 @@
 import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
 import { Root } from '@/components/root'
+import { AdminPage } from '@/features/admin'
 import { BillsPage } from '@/features/bills'
 import { CardPage } from '@/features/card'
 import { CardsPage } from '@/features/cards'
 import { ExpensesPage } from '@/features/expenses'
 import { OverviewPage } from '@/features/overview'
 import { PerksPage } from '@/features/perks'
+import { ResetPage } from '@/features/reset'
 import { SettingsPage } from '@/features/settings'
 import { SplitPage } from '@/features/split'
 
@@ -44,6 +46,8 @@ const split = createRoute({
   component: SplitPage,
 })
 const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage })
+const admin = createRoute({ getParentRoute: () => root, path: '/admin', component: AdminPage })
+const reset = createRoute({ getParentRoute: () => root, path: '/reset/$token', component: ResetPage })
 const fallback = createRoute({
   getParentRoute: () => root,
   path: '$',
@@ -53,7 +57,7 @@ const fallback = createRoute({
 })
 
 export const router = createRouter({
-  routeTree: root.addChildren([overview, cards, card, perks, expenses, bills, split, settings, fallback]),
+  routeTree: root.addChildren([overview, cards, card, perks, expenses, bills, split, settings, admin, reset, fallback]),
   defaultPreload: 'intent',
   scrollRestoration: true,
 })

@@ -2,11 +2,14 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -66,6 +69,10 @@ func (s server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &input) || !s.checkPassword(w, a, input.Password) {
 		return
 	}
+	if s.lastAdminWithOthers(a.ID) {
+		fail(w, 409, "你是唯一的管理员，请先在管理后台把其他人设为管理员")
+		return
+	}
 	if _, err := s.db.Exec("DELETE FROM accounts WHERE id=?", a.ID); err != nil {
 		internal(w, err)
 		return
@@ -75,7 +82,7 @@ func (s server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 // resetPassword gives an account a random temporary password and signs out its sessions.
-// There is no email delivery, so the server operator runs `cardfolio reset-password <email>`.
+// It backs `cardfolio reset-password <email>` and admin resets while email is not set up.
 func resetPassword(db *sql.DB, email string) (string, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	password := rand.Text()
@@ -93,4 +100,99 @@ func resetPassword(db *sql.DB, email string) (string, error) {
 	}
 	_, err = db.Exec("DELETE FROM sessions WHERE user_id=?", id)
 	return password, err
+}
+
+const resetTTL = 60 * 60
+
+// issueReset creates a single-use reset token for an account; only its hash is stored.
+func (s server) issueReset(userID int64) (string, error) {
+	var raw [32]byte
+	rand.Read(raw[:])
+	token := hex.EncodeToString(raw[:])
+	hash := sha256.Sum256([]byte(token))
+	now := time.Now().Unix()
+	if _, err := s.db.Exec("DELETE FROM password_resets WHERE user_id=? OR expires<=?", userID, now); err != nil {
+		return "", err
+	}
+	_, err := s.db.Exec("INSERT INTO password_resets(token,user_id,expires) VALUES(?,?,?)", hash[:], userID, now+resetTTL)
+	return token, err
+}
+
+// resetCooldown spaces out reset emails to one address, so the form cannot be used to flood an inbox.
+const resetCooldown = 60
+
+// forgotPassword emails a reset link. The answer is the same whether or not the email is
+// registered, and delivery happens in the background so the reply never waits on the provider.
+func (s server) forgotPassword(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Email string }
+	if !readBody(w, r, &input) {
+		return
+	}
+	cfg, err := s.settings()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if !cfg.mailReady() {
+		fail(w, 503, "邮件服务未配置，请联系管理员重置密码")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	var id int64
+	var recent bool
+	err = s.db.QueryRow("SELECT id,EXISTS(SELECT 1 FROM password_resets p WHERE p.user_id=accounts.id AND p.expires>?) FROM accounts WHERE email=?",
+		time.Now().Unix()+resetTTL-resetCooldown, email).Scan(&id, &recent)
+	if err == nil && !recent {
+		token, err := s.issueReset(id)
+		if err != nil {
+			internal(w, err)
+			return
+		}
+		s.sendLater(resetEmail(cfg.SiteURL, email, token))
+	}
+	reply(w, 200, struct{}{})
+}
+
+// resetWithToken sets a new password from an emailed link, signs out every session and signs this browser in.
+func (s server) resetWithToken(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Token, Password string }
+	if !readBody(w, r, &input) {
+		return
+	}
+	if len(input.Password) < 8 || len(input.Password) > 72 {
+		fail(w, 400, "新密码须为 8 至 72 字节")
+		return
+	}
+	hash := sha256.Sum256([]byte(input.Token))
+	password, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	defer tx.Rollback()
+	a := account{}
+	err = tx.QueryRow("SELECT a.id,a.email FROM password_resets p JOIN accounts a ON a.id=p.user_id WHERE p.token=? AND p.expires>?", hash[:], time.Now().Unix()).Scan(&a.ID, &a.Email)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 400, "链接无效或已过期，请重新申请")
+		return
+	}
+	if err == nil {
+		_, err = tx.Exec("UPDATE accounts SET password=? WHERE id=?", password, a.ID)
+	}
+	if err == nil {
+		_, err = tx.Exec("DELETE FROM password_resets WHERE user_id=?", a.ID)
+	}
+	if err == nil {
+		_, err = tx.Exec("DELETE FROM sessions WHERE user_id=?", a.ID)
+	}
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	s.finishSignIn(w, r, tx, a)
 }

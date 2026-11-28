@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Check, Copy, KeyRound, Plus, TriangleAlert } from 'lucide-react'
-import { toast } from 'sonner'
+import { KeyRound, Plus, TriangleAlert } from 'lucide-react'
+import { CopyButton } from '@/components/copy-button'
 import { Panel, Section } from '@/components/page'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -10,29 +10,6 @@ import { useApiKeys, useKeyActions } from '@/lib/api'
 import { formatShort, relativeDays, toISO } from '@/lib/dates'
 
 const day = (unix: number) => toISO(new Date(unix * 1000))
-
-function CopyButton({ text, label = '复制' }: { text: string; label?: string }) {
-  const [done, setDone] = useState(false)
-  return (
-    <Button
-      type="button"
-      size="xs"
-      variant="secondary"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text)
-          setDone(true)
-          setTimeout(() => setDone(false), 1500)
-        } catch {
-          toast.error('浏览器不允许访问剪贴板，请手动选中复制')
-        }
-      }}
-    >
-      {done ? <Check /> : <Copy />}
-      {done ? '已复制' : label}
-    </Button>
-  )
-}
 
 function Snippet({ title, text }: { title: string; text: string }) {
   return (
