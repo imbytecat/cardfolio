@@ -217,7 +217,7 @@ export function useKeyActions() {
 
 /** `email` is where the invite was sent, `member` the account that accepted; `expires` is 0 when no link is live. */
 export type LinkState = { personId: string; email: string; accepted: boolean; member: string; expires: number }
-export type SharedCard = { id: string; bank: string; name: string; network: Network }
+type SharedCard = { id: string; bank: string; name: string; network: Network }
 /**
  * Read-only view of someone else's split ledger: only what they charged to you, with you always
  * called `memberId` and none of the owner's own notes.
@@ -283,7 +283,7 @@ export type AdminSystem = { version: string; started: number; databaseBytes: num
 /** A new account and how its set-password link went out. */
 export type CreatedUser = OneTimeLink & { user: AdminUser }
 export type MailProvider = '' | 'smtp' | 'cloudflare'
-export type MailSettings = {
+type MailSettings = {
   provider: MailProvider
   from: string
   fromName: string

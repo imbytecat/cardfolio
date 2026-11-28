@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -234,7 +234,7 @@ func (s server) pruneLinks(ownerID int64, w Wallet) {
 		query += " AND person_id NOT IN (?" + strings.Repeat(",?", len(ids)-2) + ")"
 	}
 	if _, err := s.db.Exec(query, ids...); err != nil {
-		log.Printf("prune split links: %v", err)
+		slog.Error("prune split links", "owner", ownerID, "err", err)
 	}
 }
 

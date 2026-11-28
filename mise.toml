@@ -25,8 +25,16 @@ description = "Build the web client and server"
 run = ["pnpm --dir web run build", "go build -tags embedded -o bin/cardfolio ./cmd/cardfolio"]
 
 [tasks.test]
-description = "Test the API and type-check the web client"
-run = ["go test ./...", "pnpm --dir web test", "pnpm --dir web run check", "pnpm --dir web run lint"]
+description = "Test, type-check and lint the server and the web client, and look for unused code"
+run = [
+  "go vet ./...",
+  "go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...",
+  "go test ./...",
+  "pnpm --dir web test",
+  "pnpm --dir web run check",
+  "pnpm --dir web run lint",
+  "pnpm --dir web run knip",
+]
 
 [tasks.start]
 description = "Serve the production build"

@@ -102,3 +102,24 @@ func TestWalletSync(t *testing.T) {
 		t.Fatal("wallet not persisted")
 	}
 }
+
+func TestHeadersAndHealth(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "headers.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, tc := range []struct {
+		secure bool
+		path   string
+		want   int
+	}{{false, "/healthz", 200}, {false, "/api/config", 200}, {true, "/api/config", 200}} {
+		res := httptest.NewRecorder()
+		server{db: db, secure: tc.secure}.handler().ServeHTTP(res, httptest.NewRequest("GET", tc.path, nil))
+		h := res.Header()
+		if res.Code != tc.want || !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors 'none'") || h.Get("X-Content-Type-Options") != "nosniff" ||
+			h.Get("X-Frame-Options") != "DENY" || h.Get("Referrer-Policy") != "same-origin" || (h.Get("Strict-Transport-Security") != "") != tc.secure {
+			t.Fatalf("%s secure=%v: %d %v", tc.path, tc.secure, res.Code, h)
+		}
+	}
+}

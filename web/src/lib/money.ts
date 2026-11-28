@@ -10,8 +10,8 @@ export const MAX_MINOR = 99_999_999_999
 const names = new Intl.DisplayNames('zh-CN', { type: 'currency' })
 export const currencyName = (code: string) => names.of(code) ?? code
 export const isCurrency = (code: string) => code in currencyDigits
-export const digits = (code: string) => currencyDigits[code] ?? 2
-export const scale = (code: string) => 10 ** digits(code)
+const digits = (code: string) => currencyDigits[code] ?? 2
+const scale = (code: string) => 10 ** digits(code)
 
 const symbols: Record<string, string> = {
   CNY: '¥', JPY: 'JP¥', HKD: 'HK$', USD: '$', TWD: 'NT$', MOP: 'MOP$', EUR: '€', GBP: '£',

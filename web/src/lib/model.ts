@@ -85,7 +85,7 @@ export type Share = { personId: string; amount: number }
 /** Money a person paid back. */
 export type Settlement = { id: string; personId: string; date: string; currency: string; amount: number; note: string }
 /** Optional cost-sharing ledger, e.g. for a supplementary card held by someone else. */
-export type Split = { enabled: boolean; people: Person[]; settlements: Settlement[] }
+type Split = { enabled: boolean; people: Person[]; settlements: Settlement[] }
 
 /**
  * quota — an allowance you use up (6 lounge visits a year, $10 ride credit a month)

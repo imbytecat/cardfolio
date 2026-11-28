@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -45,7 +45,7 @@ func (s server) sendLater(m Message) {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		if err := s.send(ctx, m); err != nil {
-			log.Printf("mail to %s: %v", m.To, err)
+			slog.Error("send mail", "to", m.To, "err", err)
 		}
 	}()
 }
@@ -149,7 +149,7 @@ func sendCloudflare(ctx context.Context, cfg MailSettings, m Message) error {
 	_ = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out)
 	if res.StatusCode/100 == 2 && out.Success {
 		if out.Result != nil && len(out.Result.Bounced)+len(out.Result.Suppressed) > 0 {
-			return fmt.Errorf("Cloudflare: 收件地址 %s 被退回或在抑制列表中", m.To)
+			return fmt.Errorf("cloudflare: 收件地址 %s 被退回或在抑制列表中", m.To)
 		}
 		return nil
 	}
@@ -160,7 +160,7 @@ func sendCloudflare(ctx context.Context, cfg MailSettings, m Message) error {
 	for _, e := range out.Errors {
 		reasons = append(reasons, fmt.Sprintf("%d %s", e.Code, e.Message))
 	}
-	return fmt.Errorf("Cloudflare: %s", strings.Join(reasons, "; "))
+	return fmt.Errorf("cloudflare: %s", strings.Join(reasons, "; "))
 }
 
 // layout wraps a short message in a plain, client-safe HTML template.

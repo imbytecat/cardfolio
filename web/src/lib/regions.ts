@@ -1,3 +1,6 @@
+import countryToCurrency from 'country-to-currency'
+import { isCurrency } from './money'
+
 /** Regions most people here hold cards in; everything else lives behind search. */
 export const commonRegions = ['CN', 'HK', 'MO', 'TW', 'US', 'JP', 'SG', 'GB']
 
@@ -12,17 +15,8 @@ export const allRegions = Array.from(letters)
   .filter((code) => !notCountries.has(code) && names.of(code) && names.of(code) !== code)
   .sort((a, b) => regionName(a).localeCompare(regionName(b), 'zh-CN'))
 
-const euro = 'AT BE BG HR CY EE FI FR DE GR IE IT LV LT LU MT NL PT SK SI ES MC SM VA AD ME'.split(' ')
-const regionCurrency: Record<string, string> = {
-  ...Object.fromEntries(euro.map((c) => [c, 'EUR'])),
-  CN: 'CNY', HK: 'HKD', MO: 'MOP', TW: 'TWD', US: 'USD', JP: 'JPY', SG: 'SGD', GB: 'GBP',
-  KR: 'KRW', CA: 'CAD', AU: 'AUD', NZ: 'NZD', CH: 'CHF', LI: 'CHF', TH: 'THB', MY: 'MYR',
-  AE: 'AED', IN: 'INR', ID: 'IDR', PH: 'PHP', VN: 'VND', SA: 'SAR', QA: 'QAR', IL: 'ILS',
-  TR: 'TRY', RU: 'RUB', BR: 'BRL', MX: 'MXN', ZA: 'ZAR', SE: 'SEK', NO: 'NOK', DK: 'DKK',
-  IS: 'ISK', PL: 'PLN', CZ: 'CZK', HU: 'HUF', RO: 'RON', KH: 'KHR', LA: 'LAK', MN: 'MNT',
-  KZ: 'KZT', PK: 'PKR', BD: 'BDT', LK: 'LKR', NP: 'NPR', EG: 'EGP', MA: 'MAD', KE: 'KES',
-  NG: 'NGN', AR: 'ARS', CL: 'CLP', CO: 'COP', PE: 'PEN', UY: 'UYU', BH: 'BHD', KW: 'KWD',
-  OM: 'OMR', JO: 'JOD', PA: 'USD', EC: 'USD', SV: 'USD', PR: 'USD',
+/** The local currency of a region, when it is one the app knows. */
+export function currencyForRegion(code: string): string | undefined {
+  const currency = (countryToCurrency as Record<string, string | undefined>)[code]
+  return currency && isCurrency(currency) ? currency : undefined
 }
-/** The local settlement currency for a region, when it is unambiguous. */
-export const currencyForRegion = (code: string): string | undefined => regionCurrency[code]

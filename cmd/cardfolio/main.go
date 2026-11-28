@@ -11,18 +11,21 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
 	"net/mail"
 	"os"
+	"os/signal"
 	"path"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-chi/httprate"
+	"github.com/unrolled/secure"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -50,7 +53,7 @@ func fail(w http.ResponseWriter, status int, message string) {
 	reply(w, status, map[string]string{"error": message})
 }
 func internal(w http.ResponseWriter, err error) {
-	log.Printf("database: %v", err)
+	slog.Error("request failed", "err", err)
 	fail(w, 500, "保存失败，请稍后重试")
 }
 func readBody(w http.ResponseWriter, r *http.Request, out any) bool {
@@ -358,8 +361,35 @@ func (s server) handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		api.ServeHTTP(w, r)
 	})
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.db.PingContext(r.Context()); err != nil {
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Write([]byte("ok\n"))
+	})
 	mux.Handle("/", spa(web.Assets()))
-	return http.NewCrossOriginProtection().Handler(mux)
+	return s.headers().Handler(http.NewCrossOriginProtection().Handler(mux))
+}
+
+// headers sets the standard browser protections. The client is a single-origin SPA: scripts and
+// API calls stay on this origin; card pictures and the smallest font subsets are data URLs; some
+// UI libraries inject style elements at runtime. Nothing may use eval (see web/src/lib/zod.ts).
+func (s server) headers() *secure.Secure {
+	o := secure.Options{
+		ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; " +
+			"connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+		FrameDeny:               true,
+		ContentTypeNosniff:      true,
+		ReferrerPolicy:          "same-origin",
+		PermissionsPolicy:       "camera=(), microphone=(), geolocation=(), payment=()",
+		CrossOriginOpenerPolicy: "same-origin",
+	}
+	if s.secure {
+		// Behind an HTTPS proxy the request itself looks like plain HTTP, so send HSTS regardless.
+		o.STSSeconds, o.ForceSTSHeader = 31536000, true
+	}
+	return secure.New(o)
 }
 
 // spa serves built assets and falls back to index.html so client-side routes survive reloads.
@@ -406,21 +436,21 @@ func main() {
 	}
 	db, err := openDB(path)
 	if err != nil {
-		log.Fatal(err)
+		fatal("open database", err)
 	}
 	defer db.Close()
 	if len(args) == 2 {
 		email := strings.ToLower(strings.TrimSpace(args[1]))
 		if args[0] == "make-admin" {
 			if err := makeAdmin(db, email); err != nil {
-				log.Fatal(err)
+				fatal("make admin", err)
 			}
 			fmt.Printf("%s 已是管理员。\n", email)
 			return
 		}
 		link, err := resetLink(db, email)
 		if err != nil {
-			log.Fatal(err)
+			fatal("reset password", err)
 		}
 		fmt.Printf("在浏览器打开下面的链接，为 %s 设置新密码（1 小时内有效，只能使用一次；设置后其他设备会退出登录）：\n%s\n", email, link)
 		return
@@ -430,7 +460,27 @@ func main() {
 		addr = "127.0.0.1:8080"
 	}
 	s := server{db: db, secure: os.Getenv("CARDFOLIO_SECURE_COOKIE") == "1"}
-	log.Printf("Cardfolio listening on %s", addr)
 	httpServer := http.Server{Addr: addr, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 16384}
-	log.Fatal(httpServer.ListenAndServe())
+
+	// Finish in-flight requests on SIGINT/SIGTERM before the database closes.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := httpServer.Shutdown(shutdown); err != nil {
+			slog.Error("shutdown", "err", err)
+		}
+	}()
+	slog.Info("Cardfolio listening", "addr", addr, "version", version)
+	if err := httpServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		fatal("serve", err)
+	}
+	slog.Info("Cardfolio stopped")
+}
+
+func fatal(msg string, err error) {
+	slog.Error(msg, "err", err)
+	os.Exit(1)
 }
