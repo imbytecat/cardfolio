@@ -155,7 +155,11 @@ export function ExpenseForm({ expense, cardId, onDone }: { expense?: Expense; ca
                 ? `参考汇率 1 ${from} = ${marketRate} ${to}（${saved?.rateDate ?? quote?.date ?? date}，Frankfurter）`
                 : rates.isFetching ? '正在查询消费日汇率…' : '该币种暂无参考汇率，请填写实际入账金额。'}
             </p>
-            <FormField label="实际入账金额（选填）" htmlFor="actual" hint="填写账单上的金额后，按实际汇率记录">
+            <FormField
+              label={marketRate || rates.isFetching ? '实际入账金额（选填）' : '实际入账金额'}
+              htmlFor="actual"
+              hint={marketRate || rates.isFetching ? '填写账单上的金额后，按实际汇率记录' : '查不到参考汇率，请填写账单上的入账金额'}
+            >
               <MoneyInput id="actual" value={actual} onChange={setActual} currency={to} placeholder={Number.isFinite(estimate) ? amountInput(estimate, to) : '0.00'} />
             </FormField>
           </div>
