@@ -158,7 +158,7 @@ export function SplitPage() {
         }
       />
       {!people.length ? (
-        <EmptyState icon={UserPlus} title="先添加一位成员" description="比如给女朋友开的副卡：添加“女朋友”，再把副卡的消费划给她。" className="py-16">
+        <EmptyState icon={UserPlus} title="先添加一位成员" description="比如给家人开的副卡：添加这位家人，再把副卡的消费划给 TA。" className="py-16">
           <Button onClick={() => open({ kind: 'person' })}>添加成员</Button>
         </EmptyState>
       ) : (

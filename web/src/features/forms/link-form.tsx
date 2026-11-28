@@ -69,7 +69,7 @@ export function LinkForm({ person, onDone }: { person: Person; onDone: () => voi
             </ul>
             {!link?.accepted && mail && (
               <FormField label="同时发到对方邮箱（可选）" htmlFor="link-email" error={invite.error?.message}>
-                <Input id="link-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="her@example.com" />
+                <Input id="link-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
               </FormField>
             )}
             {!link?.accepted && !mail && invite.error && <p className="text-sm text-destructive">{invite.error.message}</p>}

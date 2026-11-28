@@ -82,7 +82,7 @@ func TestWalletSync(t *testing.T) {
 	if err := json.Unmarshal(response["data"], &got); err != nil || len(got.Bills) != 1 || got.Bills[0].Amount != 328800 || len(got.Perks) != 3 {
 		t.Fatal("missing synced wallet")
 	}
-	call(other, "POST", "register", `{"email":"other@example.com","password":"test-password"}`, "", 200)
+	call(other, "POST", "register", `{"email":"otname@example.com","password":"test-password"}`, "", 200)
 	if res := call(other, "GET", "me/wallet", "", "", 200); string(res["data"]) != empty {
 		t.Fatalf("account isolation failed: %s", res["data"])
 	}

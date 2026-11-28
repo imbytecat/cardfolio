@@ -41,7 +41,7 @@ export function PersonForm({ person, onDone }: { person?: Person; onDone: () => 
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
       <FormBody>
-        <FormField label="名字" htmlFor="person-name" error={error} hint="比如“女朋友”。用 API 推送消费时也可以按名字指定">
+        <FormField label="名字" htmlFor="person-name" error={error} hint="比如“家人”或对方的名字。用 API 推送消费时也可以按名字指定">
           <Input id="person-name" autoFocus maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
         </FormField>
         <FormField label="颜色">

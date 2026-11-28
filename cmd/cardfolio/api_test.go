@@ -83,7 +83,7 @@ func TestAPIKeysAndExpenses(t *testing.T) {
 	other := twin
 	other.ID = "twin2"
 	w.Cards = append(w.Cards, twin, other)
-	w.Split = Split{Enabled: true, People: []Person{{ID: "gf", Name: "女朋友", Color: "rose"}}, Settlements: []Settlement{}}
+	w.Split = Split{Enabled: true, People: []Person{{ID: "fam", Name: "家人", Color: "rose"}}, Settlements: []Settlement{}}
 	put, _ := http.NewRequest("PUT", srv.URL+"/api/me/wallet", strings.NewReader(`{"data":`+mustJSON(t, w)+`}`))
 	put.Header.Set("Content-Type", "application/json")
 	put.Header.Set("If-Match", text(account["revision"]))
@@ -138,8 +138,8 @@ func TestAPIKeysAndExpenses(t *testing.T) {
 	call(anon, "POST", "/api/v1/expenses", `{"card":"icbc","amount":1,"account":"HKD","name":"x"}`, token, 400)
 	call(anon, "POST", "/api/v1/expenses", `{"card":"5555","amount":1,"name":"x"}`, token, 409)
 	call(anon, "POST", "/api/v1/expenses", `{"card":"twin","amount":"8","name":"便利店"}`, token, 201)
-	shared := expense(call(anon, "POST", "/api/v1/expenses", `{"card":"twin","amount":"66.60","name":"奶茶","person":"女朋友"}`, token, 201))
-	if len(shared.Shares) != 1 || shared.Shares[0].PersonID != "gf" || shared.Shares[0].Amount != 6660 {
+	shared := expense(call(anon, "POST", "/api/v1/expenses", `{"card":"twin","amount":"66.60","name":"奶茶","person":"家人"}`, token, 201))
+	if len(shared.Shares) != 1 || shared.Shares[0].PersonID != "fam" || shared.Shares[0].Amount != 6660 {
 		t.Fatalf("person share %+v", shared.Shares)
 	}
 	call(anon, "POST", "/api/v1/expenses", `{"card":"twin","amount":"1","name":"x","person":"路人"}`, token, 404)

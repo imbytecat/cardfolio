@@ -34,8 +34,8 @@ func sampleWallet() Wallet {
 		{ID: "waiver", CardIDs: []string{"icbc"}, PerkSpec: PerkSpec{Type: "goal", Name: "年费刷免", Icon: "fee", Count: 15, Unit: "笔", Amount: 1000000, Currency: "CNY", Logic: "any", Cadence: "year", Anchor: "card", Cap: Cap{Cadence: "none"}, Auto: true, WaivesFee: true, Start: "2026-03-01"}, Excluded: []string{"e1"}},
 		{ID: "rescue", CardIDs: []string{"icbc", "hsbc"}, PerkSpec: PerkSpec{Type: "info", Name: "道路救援", Icon: "insurance", Currency: "USD", Logic: "any", Cadence: "none", Anchor: "calendar", Cap: Cap{Cadence: "none"}, Start: "2026-01-01"}},
 	}
-	w.Split = Split{Enabled: true, People: []Person{{ID: "gf", Name: "女朋友", Color: "rose"}}, Settlements: []Settlement{{ID: "s1", PersonID: "gf", Date: "2026-11-21", Currency: "USD", Amount: 5000}}}
-	w.Expenses[0].Shares = []Share{{PersonID: "gf", Amount: 8532}}
+	w.Split = Split{Enabled: true, People: []Person{{ID: "fam", Name: "家人", Color: "rose"}}, Settlements: []Settlement{{ID: "s1", PersonID: "fam", Date: "2026-11-21", Currency: "USD", Amount: 5000}}}
+	w.Expenses[0].Shares = []Share{{PersonID: "fam", Amount: 8532}}
 	w.Templates = []Template{{Key: "user-icbc", Bank: "工商银行", Name: "牡丹万事达白金", Region: "CN", Network: "Mastercard", Currencies: []string{"CNY"}, Fee: fee(200000), Sources: []Source{{Label: "产品页", URL: "https://www.icbc.com.cn/"}}, Perks: []PerkSpec{{Type: "quota", Name: "贵宾厅", Icon: "lounge", Count: 6, Unit: "次", Currency: "CNY", Logic: "any", Cadence: "year", Anchor: "card", Cap: Cap{Cadence: "none"}}}}}
 	return w
 }
@@ -75,9 +75,11 @@ func TestWalletValidation(t *testing.T) {
 		"template bad source":        func(w *Wallet) { w.Templates[0].Sources[0].URL = "javascript:alert(1)" },
 		"share above billed amount":  func(w *Wallet) { w.Expenses[0].Shares[0].Amount = 8533 },
 		"share to unknown person":    func(w *Wallet) { w.Expenses[0].Shares[0].PersonID = "nobody" },
-		"same person twice":          func(w *Wallet) { w.Expenses[0].Shares = append(w.Expenses[0].Shares, Share{PersonID: "gf", Amount: 1}) },
+		"same person twice": func(w *Wallet) {
+			w.Expenses[0].Shares = append(w.Expenses[0].Shares, Share{PersonID: "fam", Amount: 1})
+		},
 		"duplicate person name": func(w *Wallet) {
-			w.Split.People = append(w.Split.People, Person{ID: "gf2", Name: "女朋友", Color: "sky"})
+			w.Split.People = append(w.Split.People, Person{ID: "fam2", Name: "家人", Color: "sky"})
 		},
 		"unknown person color":      func(w *Wallet) { w.Split.People[0].Color = "pink" },
 		"settlement unknown person": func(w *Wallet) { w.Split.Settlements[0].PersonID = "nobody" },

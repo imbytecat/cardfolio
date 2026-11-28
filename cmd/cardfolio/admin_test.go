@@ -272,17 +272,17 @@ func TestSettingsAndEmail(t *testing.T) {
 	// With registration closed, an emailed invite link still lets its holder sign up.
 	call(anon, "POST", "/api/register", `{"email":"stranger@example.test","password":"stranger-password"}`, 403)
 	call(admin, "PUT", "/api/me/wallet", `{"data":`+mustJSON(t, sampleWallet())+`}`, 200)
-	sentInvite := decode[issuedLink](t, call(admin, "PUT", "/api/me/split/links/gf", `{"email":"gf@example.test"}`, 200))
+	sentInvite := decode[issuedLink](t, call(admin, "PUT", "/api/me/split/links/fam", `{"email":"fam@example.test"}`, 200))
 	token := linkToken(t, sentInvite, "/invite/")
 	if !sentInvite.Emailed || sentInvite.URL != "https://cards.example.test/invite/"+token {
 		t.Fatalf("invite %+v", sentInvite)
 	}
 	invite := receive(t, sent)
-	if invite.To != "gf@example.test" || !strings.Contains(invite.Subject, "admin@example.test") || strings.Contains(invite.Text, "女朋友") || !strings.Contains(invite.Text, sentInvite.URL) {
+	if invite.To != "fam@example.test" || !strings.Contains(invite.Subject, "admin@example.test") || strings.Contains(invite.Text, "家人") || !strings.Contains(invite.Text, sentInvite.URL) {
 		t.Fatalf("invite email %+v", invite)
 	}
-	call(browser(), "POST", "/api/register", `{"email":"gf@example.test","password":"gf-password"}`, 403)
-	call(browser(), "POST", "/api/register", `{"email":"gf@example.test","password":"gf-password","invite":"`+token+`"}`, 200)
+	call(browser(), "POST", "/api/register", `{"email":"fam@example.test","password":"fam-password"}`, 403)
+	call(browser(), "POST", "/api/register", `{"email":"fam@example.test","password":"fam-password","invite":"`+token+`"}`, 200)
 
 	// Forgotten passwords: same answer for every address, one email per minute per account.
 	call(anon, "POST", "/api/password/forgot", `{"email":" Member@Example.test "}`, 200)
