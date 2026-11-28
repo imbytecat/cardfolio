@@ -7,7 +7,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useRates, useUpdate, useWallet } from '@/lib/api'
 import { today } from '@/lib/dates'
 import { amountInput, convert, decimalRate, money, parseAmount, rateFor } from '@/lib/money'
-import { PersonAvatar } from '@/components/person-avatar'
+import { PersonDot } from '@/components/person-avatar'
 import { uid, upsert, type Expense, type Share } from '@/lib/model'
 import { cn } from '@/lib/utils'
 import { FormBody, FormField, FormFooter, FormRow } from './shared'
@@ -167,8 +167,8 @@ export function ExpenseForm({ expense, cardId, onDone }: { expense?: Expense; ca
                 不分账
               </ToggleGroupItem>
               {people.map((p) => (
-                <ToggleGroupItem key={p.id} value={p.id} className="gap-1.5 rounded-full pr-3 pl-1">
-                  <PersonAvatar person={p} className="size-5 text-[10px]" />
+                <ToggleGroupItem key={p.id} value={p.id} className="gap-1.5 rounded-full px-3">
+                  <PersonDot person={p} />
                   {p.name}
                 </ToggleGroupItem>
               ))}

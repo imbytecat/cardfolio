@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PersonAvatar } from '@/components/person-avatar'
+import { PersonDot } from '@/components/person-avatar'
 import { CurrencySelect, DatePicker, MoneyInput } from '@/components/pickers'
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -66,8 +66,8 @@ export function SettlementForm({ settlement, personId, onDone }: { settlement?: 
             className="flex-wrap"
           >
             {people.map((p) => (
-              <ToggleGroupItem key={p.id} value={p.id} className="gap-2 rounded-full pr-3 pl-1">
-                <PersonAvatar person={p} className="size-6" />
+              <ToggleGroupItem key={p.id} value={p.id} className="gap-1.5 rounded-full px-3">
+                <PersonDot person={p} />
                 {p.name}
               </ToggleGroupItem>
             ))}

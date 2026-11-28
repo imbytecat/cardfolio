@@ -25,3 +25,17 @@ checksum:
   name_template: checksums.txt
 release:
   prerelease: auto
+changelog:
+  sort: asc
+  groups:
+    - title: 新功能
+      regexp: '^.*?feat(\(.+\))??!?:.+$'
+      order: 0
+    - title: 修复
+      regexp: '^.*?fix(\(.+\))??!?:.+$'
+      order: 1
+    - title: 其他
+      order: 999
+  filters:
+    exclude:
+      - '^.*?(chore|docs|test|ci|build)(\(.+\))??!?:.+$'

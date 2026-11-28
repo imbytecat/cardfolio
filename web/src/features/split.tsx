@@ -3,7 +3,7 @@ import { ArrowRight, HandCoins, Link2, ListChecks, Pencil, UserPlus } from 'luci
 import { CardChip } from '@/components/card-face'
 import { useEditor } from '@/components/editor-context'
 import { EmptyState, PageHeader, Panel, Section, ToneBadge } from '@/components/page'
-import { PersonAvatar } from '@/components/person-avatar'
+import { PersonAvatar, PersonTag } from '@/components/person-avatar'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useSharedWithMe, useSplitLinks, useWallet, type LinkState } from '@/lib/api'
@@ -87,7 +87,6 @@ function Entry({ entry, person, showPerson }: { entry: LedgerEntry; person?: Per
         <div className="text-sm font-semibold">{formatDate(entry.date, 'd')}</div>
         <div className="text-[10px] text-muted-foreground">{formatDate(entry.date, 'M月')}</div>
       </div>
-      {showPerson && person && <PersonAvatar person={person} />}
       <div className="min-w-0 flex-1">
         {entry.kind === 'share' ? (
           <>
@@ -101,6 +100,7 @@ function Entry({ entry, person, showPerson }: { entry: LedgerEntry; person?: Per
           </>
         )}
       </div>
+      {showPerson && person && <PersonTag person={person} />}
       <div className="shrink-0 text-right">
         <p className={cn('tabular text-sm font-semibold', entry.kind === 'settlement' && 'text-success')}>
           {entry.kind === 'settlement' ? '−' : ''}

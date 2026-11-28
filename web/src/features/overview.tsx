@@ -70,6 +70,7 @@ function Outstanding() {
               <Button
                 size="sm"
                 variant="outline"
+                className="w-full sm:w-auto"
                 disabled={pending}
                 onClick={() =>
                   void update((w) => ({ ...w, bills: w.bills.map((b) => (b.id === next.id ? { ...b, paid: true, paidOn: today() } : b)) }), '已标记还清')
@@ -101,9 +102,9 @@ function Stat({ icon: Icon, label, value, hint, to }: { icon: typeof CreditCard;
         <span className="hidden size-10 shrink-0 place-items-center rounded-2xl bg-muted text-muted-foreground md:grid">
           <Icon className="size-5" />
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 items-baseline justify-between gap-3 sm:block">
           <p className="truncate text-xs text-muted-foreground">{label}</p>
-          <p className="tabular text-lg font-semibold tracking-tight sm:text-xl">{value}</p>
+          <p className="tabular text-base font-semibold tracking-tight whitespace-nowrap sm:text-xl">{value}</p>
         </div>
         <span className="hidden max-w-28 text-right text-xs text-muted-foreground lg:block">{hint}</span>
       </Panel>
@@ -186,7 +187,7 @@ export function OverviewPage() {
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Outstanding />
-        <div className="grid grid-cols-3 gap-3 lg:grid-cols-1 lg:gap-4">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-1 lg:gap-4">
           <Stat icon={WalletCards} label="持有卡片" value={`${wallet.cards.length} 张`} hint={`${regions} 个地区`} to="/cards" />
           <Stat
             icon={ShoppingBag}

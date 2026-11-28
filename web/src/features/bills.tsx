@@ -54,39 +54,41 @@ export function MissingStatements({ cards }: { cards: Card[] }) {
   const prompts = statementPrompts(wallet).filter((p) => ids.has(p.card.id))
   if (!prompts.length) return null
   return (
-    <Panel className="divide-y overflow-hidden border-dashed bg-muted/30 shadow-none">
-      {prompts.map((p) => {
-        const quick = billsFromPrompt(p, uid)
-        return (
-          <div key={p.card.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <CardChip card={p.card} className="text-sm" />
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {formatShort(p.statement)} 已出账{p.due && ` · ${formatShort(p.due)} 到期`}
-                {p.spend.length
-                  ? ` · 本期已记 ${p.spend.reduce((n, s) => n + s.count, 0)} 笔，合计 ${p.spend.map((s) => money(s.amount, s.currency)).join(' + ')}`
-                  : ' · 金额待录入'}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => open({ kind: 'bill', cardId: p.card.id, statement: p.statement })}>
-                {quick.length ? '修改后记账' : '录入'}
-              </Button>
-              {quick.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => void update((w) => ({ ...w, bills: [...w.bills, ...quick] }), `已按合计记账：${quick.map((b) => money(b.amount, b.currency)).join(' + ')}`)}
-                >
-                  按合计记账
+    <Section title="待录入的账单" description="这些卡已经出账，还没记录本期金额。本期记过消费的，可以按合计一键记账。">
+      <Panel className="divide-y overflow-hidden border-dashed bg-muted/30 shadow-none">
+        {prompts.map((p) => {
+          const quick = billsFromPrompt(p, uid)
+          return (
+            <div key={p.card.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <CardChip card={p.card} className="text-sm" />
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {formatShort(p.statement)} 已出账{p.due && ` · ${formatShort(p.due)} 到期`}
+                  {p.spend.length
+                    ? ` · 本期已记 ${p.spend.reduce((n, s) => n + s.count, 0)} 笔，合计 ${p.spend.map((s) => money(s.amount, s.currency)).join(' + ')}`
+                    : ' · 金额待录入'}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" variant="ghost" onClick={() => open({ kind: 'bill', cardId: p.card.id, statement: p.statement })}>
+                  {quick.length ? '修改后记账' : '录入'}
                 </Button>
-              )}
+                {quick.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => void update((w) => ({ ...w, bills: [...w.bills, ...quick] }), `已按合计记账：${quick.map((b) => money(b.amount, b.currency)).join(' + ')}`)}
+                  >
+                    按合计记账
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
-        )
-      })}
-    </Panel>
+          )
+        })}
+      </Panel>
+    </Section>
   )
 }
 

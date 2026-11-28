@@ -114,8 +114,8 @@ function AppSidebar({ email, admin }: { email: string; admin: boolean }) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" render={<Link to="/" onClick={() => setOpenMobile(false)} />} className="hover:bg-transparent">
-              <span className="grid size-8 shrink-0 place-items-center">
-                <LogoMark className="size-8 text-foreground" />
+              <span className="grid size-8 shrink-0 place-items-center group-data-[collapsible=icon]:size-4">
+                <LogoMark className="size-7! text-foreground group-data-[collapsible=icon]:size-4!" />
               </span>
               <span className="font-semibold tracking-tight">
                 Cardfolio <span className="font-normal text-muted-foreground">卡簿</span>

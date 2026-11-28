@@ -4,7 +4,7 @@ import { Check, ListChecks, Plug, Search, ShoppingBag, X } from 'lucide-react'
 import { CardChip } from '@/components/card-face'
 import { useEditor } from '@/components/editor-context'
 import { EmptyState, PageHeader, Panel } from '@/components/page'
-import { PersonAvatar } from '@/components/person-avatar'
+import { PersonDot, PersonTag } from '@/components/person-avatar'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -23,12 +23,7 @@ function Shares({ expense }: { expense: Expense }) {
     <span className="flex shrink-0 items-center gap-1">
       {expense.shares.map((s) => {
         const person = wallet.split.people.find((p) => p.id === s.personId)
-        return person ? (
-          <span key={s.personId} className="flex items-center gap-1 text-xs text-muted-foreground">
-            <PersonAvatar person={person} className="size-5 text-[10px]" />
-            {s.amount < expense.settled && <span className="tabular">{money(s.amount, expense.to)}</span>}
-          </span>
-        ) : null
+        return person ? <PersonTag key={s.personId} person={person} note={s.amount < expense.settled ? money(s.amount, expense.to) : undefined} /> : null
       })}
     </span>
   )
@@ -91,7 +86,7 @@ function SplitBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
         <span className="mx-1 h-4 w-px bg-border" />
         {wallet.split.people.map((p) => (
           <Button key={p.id} size="sm" disabled={!ids.length || pending} onClick={() => void apply(p.id, `已划给${p.name}`)}>
-            <PersonAvatar person={p} className="size-5 bg-primary-foreground/20 text-[10px] text-primary-foreground" />
+            <PersonDot person={p} className="ring-2 ring-primary-foreground/40" />
             划给{p.name}
           </Button>
         ))}

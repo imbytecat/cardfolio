@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Download, FileUp, LayoutTemplate, LogOut, Plus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -6,10 +6,15 @@ import { NetworkBadge } from '@/components/card-face'
 import { useEditor } from '@/components/editor-context'
 import { PageHeader, Panel, Section } from '@/components/page'
 import { CurrencySelect } from '@/components/pickers'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { useAccount, useAuth, useUpdate, useWallet } from '@/lib/api'
 import { today } from '@/lib/dates'
+import { normalize, type Wallet } from '@/lib/model'
 import { regionName } from '@/lib/regions'
 import { parseTemplates } from '@/lib/templates'
 import { ChangePassword, DeleteAccount } from './account'
@@ -30,6 +35,73 @@ function Row({ title, description, children }: { title: string; description?: st
         {description && <p className="text-xs text-muted-foreground">{description}</p>}
       </div>
       <div className="shrink-0">{children}</div>
+    </div>
+  )
+}
+
+/** Export the wallet as JSON, or replace it with an exported file after a confirmation. */
+function WalletBackup({ wallet }: { wallet: Wallet }) {
+  const { update, pending } = useUpdate()
+  const file = useRef<HTMLInputElement>(null)
+  const [restore, setRestore] = useState<{ name: string; wallet: Wallet } | null>(null)
+
+  async function read(f: File) {
+    try {
+      if (f.size > 20 * 1024 * 1024) throw new Error('文件超过 20 MB')
+      const raw: unknown = JSON.parse(await f.text())
+      if ((raw as { schema?: unknown } | null)?.schema !== 2) throw new Error('这不是 Cardfolio 导出的卡包文件')
+      setRestore({ name: f.name, wallet: normalize(raw) })
+    } catch (e) {
+      toast.error(e instanceof SyntaxError ? '不是有效的 JSON 文件' : (e as Error).message)
+    }
+  }
+
+  const w = restore?.wallet
+  return (
+    <div className="flex gap-2">
+      <Button size="sm" variant="ghost" onClick={() => file.current?.click()}>
+        <FileUp />
+        导入
+      </Button>
+      <Button size="sm" variant="outline" onClick={() => download(`cardfolio-${today()}.json`, wallet)}>
+        <Download />
+        导出
+      </Button>
+      <input
+        ref={file}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) void read(f)
+        }}
+      />
+      <AlertDialog open={!!restore} onOpenChange={(o) => !o && setRestore(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>用备份替换当前卡包？</AlertDialogTitle>
+            <AlertDialogDescription className="break-all">
+              {restore?.name} 里有 {w?.cards.length} 张卡、{w?.bills.length} 张账单、{w?.expenses.length} 笔消费、{w?.perks.length} 项权益和{' '}
+              {w?.templates.length} 个模板。当前卡包会被整个替换，无法撤销；需要的话先导出一份。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={pending}
+              onClick={() => {
+                if (!w) return
+                void update(() => w, '已从备份恢复卡包').then(() => setRestore(null), () => undefined)
+              }}
+            >
+              替换
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
@@ -140,11 +212,8 @@ export function SettingsPage() {
 
         <Section title="数据与账户">
           <Panel className="divide-y">
-            <Row title="导出卡包" description="下载全部卡片、账单、消费和权益的 JSON 备份">
-              <Button size="sm" variant="outline" onClick={() => download(`cardfolio-${today()}.json`, wallet)}>
-                <Download />
-                导出
-              </Button>
+            <Row title="卡包备份" description="导出全部卡片、账单、消费和权益的 JSON 文件；换服务器或出错时，可以用它恢复">
+              <WalletBackup wallet={wallet} />
             </Row>
             <Row title={account.data?.email ?? ''} description="卡包保存在服务器上，在其他设备登录即可同步">
               <Button size="sm" variant="outline" onClick={() => signOut.mutate()}>
