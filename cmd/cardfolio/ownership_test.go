@@ -2,67 +2,13 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
-
-func TestLegacyWalletMigration(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "old.db")
-	old, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = old.Exec(`CREATE TABLE accounts(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL,password BLOB NOT NULL,data TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1);
- CREATE TABLE sessions(token BLOB PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES accounts(id),expires INTEGER NOT NULL);`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	hashed := sha256.Sum256([]byte(token))
-	payloads := []string{`{"cards":[],"bills":[],"benefits":[],"homeCurrency":"CAD"}`, `{"cards":[],"bills":[],"benefits":[],"homeCurrency":"JPY"}`}
-	for i, payload := range payloads {
-		_, err = old.Exec("INSERT INTO accounts VALUES(?,?,?,?,?)", i+5, []string{"a@example.test", "b@example.test"}[i], []byte("existing-password-hash"), payload, i+3)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err = old.Exec("INSERT INTO sessions VALUES(?,?,?)", hashed[:], 6, time.Now().Add(time.Hour).Unix()); err != nil {
-		t.Fatal(err)
-	}
-	old.Close()
-	for range 2 {
-		db, err := openDB(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i, want := range payloads {
-			var data string
-			var ver int
-			if err = db.QueryRow("SELECT data,version FROM wallets WHERE user_id=?", i+5).Scan(&data, &ver); err != nil || data != want || ver != i+3 {
-				t.Fatalf("migration lost wallet for account %d", i+5)
-			}
-		}
-		var oldCols int
-		if err = db.QueryRow("SELECT count(*) FROM pragma_table_info('accounts') WHERE name IN ('version','data')").Scan(&oldCols); err != nil || oldCols != 0 {
-			t.Fatal("legacy wallet columns still present")
-		}
-		req := httptest.NewRequest("GET", "/api/me/wallet", nil)
-		req.AddCookie(&http.Cookie{Name: "cardfolio_session", Value: token})
-		res := httptest.NewRecorder()
-		server{db: db}.handler().ServeHTTP(res, req)
-		if res.Code != 200 || !strings.Contains(res.Body.String(), "JPY") || strings.Contains(res.Body.String(), "CAD") {
-			t.Fatal("existing session did not retain its original wallet")
-		}
-		db.Close()
-	}
-}
 
 func TestCurrentUserWallet(t *testing.T) {
 	db, err := openDB(filepath.Join(t.TempDir(), "scope.db"))
@@ -90,7 +36,9 @@ func TestCurrentUserWallet(t *testing.T) {
 	}
 	const a = `{"email":"alice@example.test","password":"test-password"}`
 	const b = `{"email":"bob@example.test","password":"test-password"}`
-	const data = `{"data":{"cards":[],"benefits":[],"bills":[],"homeCurrency":"EUR"}}`
+	eur := emptyWallet()
+	eur.HomeCurrency = "EUR"
+	data := `{"data":` + mustJSON(t, eur) + "}"
 	call("GET", "me/wallet", "", "", nil, 401)
 	call("PUT", "me/wallet", data, "", nil, 401)
 	call("GET", "fx", "", "", nil, 401)

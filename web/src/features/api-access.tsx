@@ -1,0 +1,218 @@
+import { useState } from 'react'
+import { Check, Copy, KeyRound, Plus, TriangleAlert } from 'lucide-react'
+import { toast } from 'sonner'
+import { Panel, Section } from '@/components/page'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { useApiKeys, useKeyActions } from '@/lib/api'
+import { formatShort, relativeDays, toISO } from '@/lib/dates'
+
+const day = (unix: number) => toISO(new Date(unix * 1000))
+
+function CopyButton({ text, label = '复制' }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <Button
+      type="button"
+      size="xs"
+      variant="secondary"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text)
+          setDone(true)
+          setTimeout(() => setDone(false), 1500)
+        } catch {
+          toast.error('浏览器不允许访问剪贴板，请手动选中复制')
+        }
+      }}
+    >
+      {done ? <Check /> : <Copy />}
+      {done ? '已复制' : label}
+    </Button>
+  )
+}
+
+function Snippet({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">{title}</span>
+        <CopyButton text={text} />
+      </div>
+      <pre className="overflow-x-auto rounded-xl bg-muted px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all select-all">{text}</pre>
+    </div>
+  )
+}
+
+const example = (origin: string, token: string) =>
+  `curl -X POST ${origin}/api/v1/expenses \\
+  -H "Authorization: Bearer ${token}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"card":"8821","amount":"128.50","name":"星巴克"}'`
+
+const fields: [string, string][] = [
+  ['card', '必填。卡片 ID，或卡号后四位'],
+  ['amount', '必填。消费金额，数字或字符串，如 "128.50"'],
+  ['name', '必填。消费说明'],
+  ['currency', '消费币种，默认是卡片的主结算币种'],
+  ['account', '入账账户，默认与消费币种相同；卡上没有该币种时用主结算币种'],
+  ['settled', '账单上的入账金额。外币消费不填时按当日参考汇率折算'],
+  ['date', 'YYYY-MM-DD 或带时区的时间（如 2026-11-28T21:00:00+08:00），默认今天'],
+  ['ref', '外部唯一编号。同一个 ref 重复推送只记一次，适合会重试的 Webhook'],
+]
+
+function Docs({ origin }: { origin: string }) {
+  return (
+    <details className="group rounded-3xl border px-5 py-4 text-sm [&_code]:font-mono [&_code]:text-xs">
+      <summary className="cursor-pointer font-medium select-none marker:text-muted-foreground">接口说明</summary>
+      <div className="mt-4 space-y-5">
+        <div className="space-y-2">
+          <p className="text-muted-foreground">
+            请求头带上 <code>Authorization: Bearer 密钥</code>，正文为 JSON。不能设置请求头的工具（部分短信转发、自动化平台）可以把消费直接 POST 到 Webhook 地址{' '}
+            <code>{origin}/api/hook/密钥</code>，正文格式相同。
+          </p>
+          <ul className="space-y-1.5">
+            {[
+              ['POST', '/api/v1/expenses', '记一笔消费；重复的 ref 返回已有记录'],
+              ['GET', '/api/v1/cards', '列出卡片，拿到卡片 ID'],
+              ['GET', '/api/v1/expenses?from=&to=&card=', '按日期和卡片查询消费'],
+              ['DELETE', '/api/v1/expenses/{id}', '删除一笔消费'],
+            ].map(([m, path, text]) => (
+              <li key={m + path} className="flex flex-wrap items-baseline gap-x-2">
+                <code className="w-14 font-semibold">{m}</code>
+                <code>{path}</code>
+                <span className="text-xs text-muted-foreground">{text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="space-y-2">
+          <p className="font-medium">消费字段</p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+            {fields.map(([k, v]) => (
+              <div key={k} className="contents">
+                <dt>
+                  <code>{k}</code>
+                </dt>
+                <dd className="text-xs text-muted-foreground">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <Snippet title="示例" text={example(origin, 'cf_…')} />
+      </div>
+    </details>
+  )
+}
+
+function KeyRow({ id, name, prefix, created, lastUsed }: { id: number; name: string; prefix: string; created: number; lastUsed: number }) {
+  const { revoke } = useKeyActions()
+  const [confirming, setConfirming] = useState(false)
+  return (
+    <div className="flex items-center gap-3 px-4 py-3">
+      <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
+        <KeyRound className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{name}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          <code className="font-mono">{prefix}…</code> · {formatShort(day(created))} 创建 · {lastUsed ? `${relativeDays(day(lastUsed))}使用过` : '尚未使用'}
+        </p>
+      </div>
+      {confirming ? (
+        <Button size="sm" variant="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate(id)}>
+          确认撤销
+        </Button>
+      ) : (
+        <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setConfirming(true)}>
+          撤销
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** API keys for pushing expenses from shortcuts, SMS forwarders or other bookkeeping tools. */
+export function ApiAccess() {
+  const keys = useApiKeys()
+  const { create } = useKeyActions()
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [issued, setIssued] = useState<string | null>(null)
+  const origin = location.origin
+
+  return (
+    <Section
+      title="API 与 Webhook"
+      description="用密钥从快捷指令、短信转发或其他记账工具推送消费。每个密钥可以单独撤销。"
+      action={
+        <Button size="sm" onClick={() => setOpen(true)}>
+          <Plus />
+          创建密钥
+        </Button>
+      }
+    >
+      <Panel className="divide-y overflow-hidden">
+        {keys.data?.length ? (
+          keys.data.map((k) => <KeyRow key={k.id} {...k} />)
+        ) : (
+          <p className="px-4 py-6 text-center text-sm text-muted-foreground">{keys.isPending ? '加载中…' : '还没有密钥'}</p>
+        )}
+      </Panel>
+      <Docs origin={origin} />
+
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        onOpenChangeComplete={(o) => {
+          if (!o) {
+            setIssued(null)
+            setName('')
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-xl">
+          {issued ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>密钥已创建</DialogTitle>
+                <DialogDescription className="flex items-center gap-1.5 text-warning">
+                  <TriangleAlert className="size-4" />
+                  密钥只显示这一次，关闭前请复制保存。
+                </DialogDescription>
+              </DialogHeader>
+              <div className="min-w-0 space-y-4">
+                <Snippet title="API 密钥" text={issued} />
+                <Snippet title="Webhook 地址（正文与 POST /api/v1/expenses 相同）" text={`${origin}/api/hook/${issued}`} />
+                <Snippet title="curl 示例" text={example(origin, issued)} />
+              </div>
+            </>
+          ) : (
+            <form
+              className="space-y-5"
+              onSubmit={(e) => {
+                e.preventDefault()
+                create.mutate(name.trim(), { onSuccess: (k) => setIssued(k.token) })
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>创建 API 密钥</DialogTitle>
+                <DialogDescription>起个名字，方便以后知道是哪里在用，比如“iPhone 快捷指令”。</DialogDescription>
+              </DialogHeader>
+              <Input autoFocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="密钥名称" />
+              {create.error && <p className="text-sm text-destructive">{create.error.message}</p>}
+              <div className="flex justify-end">
+                <Button type="submit" disabled={!name.trim() || create.isPending}>
+                  {create.isPending && <Spinner />}
+                  创建
+                </Button>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </Section>
+  )
+}

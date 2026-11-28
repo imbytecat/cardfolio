@@ -1,6 +1,6 @@
 [tools]
-go = "1.27.3"
-node = "24.22.2"
+go = "1.27.4"
+node = "26.13.1"
 pnpm = "12.23.0"
 goreleaser = "2.20.3"
 
@@ -31,7 +31,3 @@ run = ["go test ./...", "pnpm --dir web test", "pnpm --dir web run check", "pnpm
 [tasks.start]
 description = "Serve the production build"
 run = "./bin/cardfolio"
-
-[tasks.catalog]
-description = "Refresh the card artwork directory"
-run = "node scripts/update-catalog.mjs"

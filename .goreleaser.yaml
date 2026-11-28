@@ -21,7 +21,6 @@ archives:
         formats: [zip]
     files:
       - README.md
-      - web/public/OFFER-OPTIMIST-LICENSE.txt
 checksum:
   name_template: checksums.txt
 release:

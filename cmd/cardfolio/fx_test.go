@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestExpenseConversion(t *testing.T) {
-	e := Expense{Name: "Dinner", Date: "2024-02-29", RateDate: "2024-02-29", From: "JPY", To: "KWD", Original: 1000, Settled: 2150, Rate: "0.00215", Source: "Frankfurter"}
+	e := Expense{Name: "Dinner", Date: "2024-02-29", RateDate: "2024-02-29", From: "JPY", To: "KWD", Original: 1000, Settled: 2150, Rate: "0.00215", Source: "market"}
 	if !e.valid() {
 		t.Fatal("JPY amount should convert into thousandths of KWD")
 	}

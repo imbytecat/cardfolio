@@ -1,0 +1,18 @@
+import { createContext, use } from 'react'
+import type { Bill, Card, Expense, Perk, PerkType, Template } from '@/lib/model'
+
+export type Editor =
+  | { kind: 'card'; card?: Card; template?: Template; onSaved?: (card: Card) => void }
+  | { kind: 'perk'; perk?: Perk; cardId?: string; type?: PerkType }
+  | { kind: 'use'; perk: Perk }
+  | { kind: 'expense'; expense?: Expense; cardId?: string }
+  | { kind: 'bill'; bill?: Bill; cardId?: string; statement?: string }
+  | { kind: 'fee'; card: Card; date: string }
+  | { kind: 'template'; template?: Template }
+
+type Open = (e: Editor) => void
+export const EditorContext = createContext<{ open: Open; showPerk: (id: string) => void }>({ open: () => {}, showPerk: () => {} })
+/** Opens a form dialog from anywhere inside the app shell. */
+export const useEditor = () => use(EditorContext).open
+/** Opens the perk detail sheet. */
+export const usePerkSheet = () => use(EditorContext).showPerk

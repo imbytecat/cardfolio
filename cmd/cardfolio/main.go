@@ -2,6 +2,7 @@ package main
 
 import (
 	"cardfolio/web"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -11,12 +12,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"mime"
 	"net"
 	"net/http"
 	"net/mail"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +31,8 @@ import (
 type server struct {
 	db     *sql.DB
 	secure bool
+	// rates fetches reference FX quotes; tests replace it with a fixed table.
+	rates func(ctx context.Context, base, date string) (map[string]fxQuote, error)
 }
 type account struct {
 	ID      int64
@@ -152,7 +157,7 @@ func (s server) auth(w http.ResponseWriter, r *http.Request) {
 			internal(w, err)
 			return
 		}
-		data, err := json.Marshal(Wallet{Cards: []Card{}, Bills: []Bill{}, Benefits: []Benefit{}})
+		data, err := json.Marshal(emptyWallet())
 		if err != nil {
 			internal(w, err)
 			return
@@ -193,49 +198,30 @@ func (s server) save(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	tag := r.Header.Get("If-Match")
+	if tag == "" {
+		fail(w, 428, "请重新加载卡包版本")
+		return
+	}
+	prefix := fmt.Sprintf(`"wallet-%d-`, a.ID)
+	value, ok := strings.CutPrefix(tag, prefix)
+	value, closed := strings.CutSuffix(value, `"`)
+	expected, err := strconv.ParseInt(value, 10, 64)
+	if !ok || !closed || err != nil || expected < 1 {
+		fail(w, 409, "会话或卡包版本已变化，请刷新后重试")
+		return
+	}
 	var input struct{ Data Wallet }
-	var expected int64
-	if r.URL.Path == "/api/me/wallet" {
-		tag := r.Header.Get("If-Match")
-		if tag == "" {
-			fail(w, 428, "请重新加载卡包版本")
-			return
-		}
-		prefix := fmt.Sprintf(`"wallet-%d-`, a.ID)
-		value, ok := strings.CutPrefix(tag, prefix)
-		value, closed := strings.CutSuffix(value, `"`)
-		version, err := strconv.ParseInt(value, 10, 64)
-		if !ok || !closed || err != nil || version < 1 {
-			fail(w, 409, "会话或卡包版本已变化，请刷新后重试")
-			return
-		}
-		expected = version
-		if !readBody(w, r, &input) {
-			return
-		}
-	} else {
-		var legacy struct {
-			Email   string
-			Version int64
-			Data    Wallet
-		}
-		if !readBody(w, r, &legacy) {
-			return
-		}
-		if legacy.Email != a.Email {
-			fail(w, 409, "账户已切换，请刷新后重试")
-			return
-		}
-		expected = legacy.Version
-		input.Data = legacy.Data
+	if !readBody(w, r, &input) {
+		return
 	}
 	if !input.Data.valid() {
-		fail(w, 400, "请检查金额、日期和关联卡片")
+		fail(w, 400, "数据未通过校验，请刷新页面后重试")
 		return
 	}
 	data, _ := json.Marshal(input.Data)
 	var version int64
-	err := s.db.QueryRow("UPDATE wallets SET data=?,version=version+1 WHERE user_id=? AND version=? RETURNING version", string(data), a.ID, expected).Scan(&version)
+	err = s.db.QueryRow("UPDATE wallets SET data=?,version=version+1 WHERE user_id=? AND version=? RETURNING version", string(data), a.ID, expected).Scan(&version)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 409, "其他设备已更新卡包，请刷新后重试")
 		return
@@ -244,29 +230,48 @@ func (s server) save(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	tag := revision(a.ID, version)
+	tag = revision(a.ID, version)
 	w.Header().Set("ETag", tag)
 	reply(w, 200, map[string]any{"version": version, "revision": tag})
 }
+
+// peer keys rate limits by the TCP peer: forwarded addresses are trustworthy only at a configured proxy.
+func peer(r *http.Request) (string, error) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	return httprate.CanonicalizeIP(host), nil
+}
+
+func limit(n int, message string) func(http.Handler) http.Handler {
+	return httprate.LimitBy(n, time.Minute, peer, httprate.WithLimitHandler(func(w http.ResponseWriter, r *http.Request) {
+		fail(w, 429, message)
+	}))
+}
+
 func (s server) handler() http.Handler {
+	if s.rates == nil {
+		s.rates = fetchRates
+	}
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/fx", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.current(w, r); ok {
-			fx(w, r)
+			s.fx(w, r)
 		}
 	})
-	// Use the TCP peer: forwarded addresses are trustworthy only at a configured proxy.
-	auth := httprate.LimitBy(30, time.Minute, func(r *http.Request) (string, error) {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			host = r.RemoteAddr
-		}
-		return httprate.CanonicalizeIP(host), nil
-	}, httprate.WithLimitHandler(func(w http.ResponseWriter, r *http.Request) {
-		fail(w, 429, "登录或注册请求过于频繁，请稍后再试")
-	}))(http.HandlerFunc(s.auth))
+	auth := limit(30, "登录或注册请求过于频繁，请稍后再试")(http.HandlerFunc(s.auth))
 	api.Handle("POST /api/register", auth)
 	api.Handle("POST /api/login", auth)
+	api.HandleFunc("GET /api/me/keys", s.listKeys)
+	api.HandleFunc("POST /api/me/keys", s.createKey)
+	api.HandleFunc("DELETE /api/me/keys/{id}", s.deleteKey)
+	external := limit(120, "请求过于频繁，请稍后再试")
+	api.Handle("GET /api/v1/cards", external(s.keyed(s.apiCards)))
+	api.Handle("GET /api/v1/expenses", external(s.keyed(s.apiExpenses)))
+	api.Handle("POST /api/v1/expenses", external(s.keyed(s.apiCreateExpense)))
+	api.Handle("DELETE /api/v1/expenses/{id}", external(s.keyed(s.apiDeleteExpense)))
+	api.Handle("POST /api/hook/{token}", external(http.HandlerFunc(s.hook)))
 	walletHandler := func(w http.ResponseWriter, r *http.Request) {
 		if a, ok := s.current(w, r); ok {
 			if err := readWallet(s.db, &a); err != nil {
@@ -276,10 +281,8 @@ func (s server) handler() http.Handler {
 			envelope(w, a)
 		}
 	}
-	for _, path := range []string{"/api/me/wallet", "/api/wallet"} {
-		api.HandleFunc("GET "+path, walletHandler)
-		api.HandleFunc("PUT "+path, s.save)
-	}
+	api.HandleFunc("GET /api/me/wallet", walletHandler)
+	api.HandleFunc("PUT /api/me/wallet", s.save)
 	api.HandleFunc("POST /api/logout", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.db.Exec("DELETE FROM sessions WHERE token=?", sessionHash(r)); err != nil {
 			internal(w, err)
@@ -293,8 +296,23 @@ func (s server) handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		api.ServeHTTP(w, r)
 	})
-	mux.Handle("/", http.FileServerFS(web.Assets()))
+	mux.Handle("/", spa(web.Assets()))
 	return http.NewCrossOriginProtection().Handler(mux)
+}
+
+// spa serves built assets and falls back to index.html so client-side routes survive reloads.
+func spa(assets fs.FS) http.Handler {
+	files := http.FileServerFS(assets)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if name != "" && !strings.HasPrefix(name, "assets/") {
+			if _, err := fs.Stat(assets, name); err != nil {
+				http.ServeFileFS(w, r, assets, "index.html")
+				return
+			}
+		}
+		files.ServeHTTP(w, r)
+	})
 }
 
 var version = "dev"
@@ -320,7 +338,7 @@ func main() {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
-	s := server{db, os.Getenv("CARDFOLIO_SECURE_COOKIE") == "1"}
+	s := server{db: db, secure: os.Getenv("CARDFOLIO_SECURE_COOKIE") == "1"}
 	log.Printf("Cardfolio listening on %s", addr)
 	httpServer := http.Server{Addr: addr, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 16384}
 	log.Fatal(httpServer.ListenAndServe())

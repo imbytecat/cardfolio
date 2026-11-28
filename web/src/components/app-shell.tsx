@@ -1,0 +1,199 @@
+import type { ReactNode } from 'react'
+import { Link, useRouterState } from '@tanstack/react-router'
+import {
+  CalendarClock, ChevronsUpDown, Gift, LayoutDashboard, LogOut, Monitor, Moon, Plus, ReceiptText, Settings,
+  ShoppingBag, Sun, WalletCards, type LucideIcon,
+} from 'lucide-react'
+import { useTheme } from 'next-themes'
+import { useEditor } from '@/components/editor-context'
+import { EditorProvider } from '@/components/editors'
+import { Logo, LogoMark } from '@/components/logo'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
+  DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader, SidebarInset, SidebarMenu,
+  SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar,
+} from '@/components/ui/sidebar'
+import { agenda } from '@/lib/agenda'
+import { useAuth, useWallet } from '@/lib/api'
+import { cn } from '@/lib/utils'
+
+type NavItem = { to: '/' | '/cards' | '/perks' | '/expenses' | '/bills' | '/fees'; title: string; icon: LucideIcon }
+const nav: NavItem[] = [
+  { to: '/', title: '总览', icon: LayoutDashboard },
+  { to: '/cards', title: '卡片', icon: WalletCards },
+  { to: '/perks', title: '权益', icon: Gift },
+  { to: '/expenses', title: '消费', icon: ShoppingBag },
+  { to: '/bills', title: '账单', icon: ReceiptText },
+  { to: '/fees', title: '年费', icon: CalendarClock },
+]
+
+function useActive() {
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  return (to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(to + '/'))
+}
+
+function UserMenu({ email }: { email: string }) {
+  const { signOut } = useAuth()
+  const { theme = 'system', setTheme } = useTheme()
+  const { isMobile, setOpenMobile } = useSidebar()
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<SidebarMenuButton size="lg" className="data-popup-open:bg-sidebar-accent" />}
+      >
+        <Avatar className="size-8 rounded-lg">
+          <AvatarFallback className="rounded-lg bg-primary text-primary-foreground">{email[0]?.toUpperCase()}</AvatarFallback>
+        </Avatar>
+        <span className="grid flex-1 text-left text-sm leading-tight">
+          <span className="truncate font-medium">我的卡簿</span>
+          <span className="truncate text-xs text-muted-foreground">{email}</span>
+        </span>
+        <ChevronsUpDown className="ml-auto size-4 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side={isMobile ? 'bottom' : 'right'} align="end" className="min-w-56">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem render={<Link to="/settings" onClick={() => setOpenMobile(false)} />}>
+          <Settings />
+          设置与模板
+        </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            {theme === 'dark' ? <Moon /> : theme === 'light' ? <Sun /> : <Monitor />}
+            外观
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup value={theme} onValueChange={(v) => setTheme(v as string)}>
+              <DropdownMenuRadioItem value="light">浅色</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="dark">深色</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="system">跟随系统</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onClick={() => signOut.mutate()}>
+          <LogOut />
+          退出登录
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function AppSidebar({ email }: { email: string }) {
+  const wallet = useWallet()
+  const active = useActive()
+  const { setOpenMobile } = useSidebar()
+  const badges: Partial<Record<NavItem['to'], number>> = {
+    '/': agenda(wallet).filter((a) => a.tone === 'danger' || a.tone === 'warn').length,
+    '/bills': wallet.bills.filter((b) => !b.paid).length,
+  }
+  return (
+    <Sidebar variant="inset" collapsible="icon">
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" render={<Link to="/" onClick={() => setOpenMobile(false)} />} className="hover:bg-transparent">
+              <span className="grid size-8 shrink-0 place-items-center">
+                <LogoMark className="size-8 text-foreground" />
+              </span>
+              <span className="font-semibold tracking-tight">
+                Cardfolio <span className="font-normal text-muted-foreground">卡簿</span>
+              </span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {nav.map(({ to, title, icon: Icon }) => (
+                <SidebarMenuItem key={to}>
+                  <SidebarMenuButton
+                    isActive={active(to)}
+                    tooltip={title}
+                    render={<Link to={to} onClick={() => setOpenMobile(false)} />}
+                  >
+                    <Icon />
+                    <span>{title}</span>
+                  </SidebarMenuButton>
+                  {!!badges[to] && <SidebarMenuBadge>{badges[to]}</SidebarMenuBadge>}
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <UserMenu email={email} />
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+    </Sidebar>
+  )
+}
+
+function QuickAdd() {
+  const open = useEditor()
+  const wallet = useWallet()
+  return (
+    <Button size="sm" onClick={() => open(wallet.cards.length ? { kind: 'expense' } : { kind: 'card' })}>
+      <Plus />
+      {wallet.cards.length ? '记一笔' : '添加卡片'}
+    </Button>
+  )
+}
+
+function TabBar() {
+  const active = useActive()
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
+      <div className="grid grid-cols-6">
+        {nav.map(({ to, title, icon: Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            className={cn(
+              'flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-muted-foreground transition-colors',
+              active(to) && 'text-foreground',
+            )}
+          >
+            <Icon className={cn('size-5', active(to) && 'stroke-[2.2]')} />
+            {title}
+          </Link>
+        ))}
+      </div>
+    </nav>
+  )
+}
+
+export function AppShell({ email, children }: { email: string; children: ReactNode }) {
+  return (
+    <EditorProvider>
+      <SidebarProvider>
+        <AppSidebar email={email} />
+        <SidebarInset className="min-w-0">
+          <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 rounded-t-[inherit] border-b border-border/60 bg-background/80 px-4 backdrop-blur-xl md:px-6">
+            <SidebarTrigger className="-ml-1 hidden md:inline-flex" />
+            <Logo className="md:hidden" />
+            <div className="ml-auto flex items-center gap-2">
+              <QuickAdd />
+            </div>
+          </header>
+          <div className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-28 md:px-8 md:pt-8 md:pb-12">{children}</div>
+        </SidebarInset>
+        <TabBar />
+      </SidebarProvider>
+    </EditorProvider>
+  )
+}

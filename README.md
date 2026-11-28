@@ -1,10 +1,30 @@
 # Cardfolio 卡簿
 
-多用户、多币种信用卡工作台。每个人使用自己的邮箱和密码登录，独立管理卡片、消费、账单、年费和权益。前端使用 React、TypeScript 和 Vite，Go API 使用 SQLite 保存账户数据。
+自托管的多币种信用卡管家：卡片、账单、消费、年费和权益集中管理。每个账户独立登录，数据保存在你自己部署的服务器上。
 
-## 本地启动
+## 功能
 
-Node、pnpm、Go 和 GoReleaser 由 mise 管理。前端按 `web/pnpm-lock.yaml` 安装依赖。请在项目根目录运行以下命令。首次使用本仓库的 mise 配置时，先运行 `mise trust`。
+- **卡片**：按真实比例渲染卡面，提供 11 种主题，也可以上传自己的卡面图片。支持 Visa、Mastercard、银联、American Express、JCB、Discover 和 Diners Club 的标识。常用地区一键选择，地区会自动带出结算币种，外币账户用 chip 添加。
+- **权益**分三类，各有对应的交互：
+  - **可用额度**：用一次少一次，例如贵宾厅 6 次/年、每月 $10 打车额度。按自然月/季/半年/年或用卡年度自动重置，也支持"每月 2 次、每年最多 6 次"这样的双层上限。可以一键记录使用。
+  - **达标任务**：例如年费刷免、首刷礼。根据关联卡片的消费记录自动统计笔数和金额，支持"单笔至少"门槛，个别交易可以排除，也可以手动补记。
+  - **保障与服务**：例如道路救援、航延险，只保存条款和使用方式。
+  - 多张卡可以共享同一份额度；总览按紧急程度提醒即将清零的额度和快截止的任务。
+- **消费**：原币和入账金额分开记录。外币消费按消费日的参考汇率（Frankfurter）折算，也可以填写账单上的实际入账金额，系统会反推出精确汇率。
+- **账单**：根据账单日和还款规则（固定日或账单日后 N 天）提示待录入的账单，并自动推算还款日。
+- **年费**：年费日提醒、刷免进度、每年的处理结果（已减免、已缴纳、积分抵扣），以及权益价值估算。
+- **模板**：把一张卡的资料和全部权益存为模板，添加同款卡时一并创建。模板可以导入和导出 JSON。
+- **API 与 Webhook**：用 API 密钥从快捷指令、短信转发或其他记账工具推送消费，按 `ref` 去重，详见下文。
+
+## 技术栈
+
+前端使用 React 19、TypeScript 7、Vite 8、Tailwind CSS 4 和 shadcn/ui（Base UI，Rhea 风格），配合 TanStack Router/Query、React Hook Form + Zod、date-fns、Vitest 和 oxlint。卡组织标识来自 [react-svg-credit-card-payment-icons](https://github.com/marcovoliveira/react-svg-credit-card-payment-icons)。
+
+后端是 Go 单二进制，内嵌前端，用 SQLite（modernc，无 CGO）存储，bcrypt 存密码，用 HttpOnly Cookie 维持会话。币种代码和小数位由 `web/src/data/currencies.json` 定义（现行 ISO 4217），前后端共用这一份表，金额换算的取整规则在两端完全一致。
+
+## 本地开发
+
+Node、pnpm、Go 和 GoReleaser 由 mise 管理。首次使用时先运行 `mise trust`。
 
 ```sh
 mise install
@@ -12,24 +32,36 @@ mise run setup
 mise run dev
 ```
 
-打开 <http://localhost:5173>，选择「注册」创建账户。新账户从空卡包开始。开发服务器默认在本机提供服务。
+打开 <http://localhost:5173>，注册账户即可开始使用。
 
-## 使用
+## 数据
 
-- 在「我的卡包」添加卡片，可手动填写、选用示例模板或复用个人模板。只需保存银行、产品、结算币种等管理信息。卡号尾四位和账期可稍后补充。
-- 在「消费记录」录入付款卡、消费币种和日期，可按当日参考汇率折算入账金额，也可手填银行汇率。消费明细和实际出账金额分开记录。[Frankfurter API](https://frankfurter.dev/)
-- 「账单管理」跟踪还款，「年费管理」记录费用和减免条件。「权益中心」支持按日期、次数和金额跟踪个人规则，也能给多张卡设置共享额度。
-- 「权益中心 → 我的模板」可自建、复制或从 JSON 文件导入产品模板。文件格式与 `web/src/data/benefit-guide.json` 相同。模板只加入当前用户的账户；若曾从旧版预设建卡，导入原模板文件可恢复产品关联。
-- 可在添加或编辑卡片时使用产品图库或导入个人卡面。产品图按需从来源网站加载。上传图片应使用作品图，避免上传包含完整卡号的照片。[CardArt 使用条款](https://cardart.cc/terms)
-- 可用 `mise run catalog` 刷新公开卡面索引。索引来自 Offer Optimist、中国银行和招商银行，维护命令需要 curl。[美国目录与许可证](https://github.com/andenacitelli/credit-card-bonuses-api) · [中国银行目录](https://www.bankofchina.com/bcservice/bc1/)
+每个账户的卡包是一份 JSON（`schema: 2`），存在 `wallets` 表里。写入时须带上当前版本（`If-Match`），服务端会完整校验后再保存：币种必须属于对应卡片，权益类型和计数必须匹配，使用记录不能超出有效期。
 
-## 账户与数据
+数据库内容可由服务器管理员读取。请限制数据目录及备份的访问权限。
 
-`accounts` 保存邮箱和 bcrypt 密码哈希，`sessions` 保存会话令牌哈希、所属账户和有效期。每个账户对应一行 `wallets`，主键 `user_id` 同时是账户外键。该行的 JSON 包含卡片、账单、消费、权益和模板。
+## API 与 Webhook
 
-浏览器通过 HttpOnly Cookie 登录，通过 `GET /api/me/wallet` 和 `PUT /api/me/wallet` 读写自己的卡包。服务端从会话解析用户 ID，再按该 ID 查询或更新。写请求还须携带当前卡包的版本标签；过期标签或切号前打开的编辑窗口不能覆盖另一份卡包。退出后服务器撤销会话，页面返回登录界面。
+在「设置 → API 与 Webhook」创建密钥后，可以从快捷指令、短信转发或其他记账工具推送消费。密钥只在创建时显示一次，服务器只保存哈希，可以随时撤销。请求头带 `Authorization: Bearer <密钥>`，正文为 JSON：
 
-旧版数据库首次启动时在事务内迁移，保留已有账户、卡包、版本及有效会话。旧版匿名卡包如曾存于浏览器，仍在原设备中，系统不会自动将其分配给某个账户。
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/v1/expenses` | 记一笔消费。新建返回 201，重复的 `ref` 返回已有记录（200） |
+| GET | `/api/v1/cards` | 列出卡片（ID、银行、卡名、尾号、结算币种） |
+| GET | `/api/v1/expenses?from=&to=&card=` | 按日期和卡片查询消费 |
+| DELETE | `/api/v1/expenses/{id}` | 删除一笔消费 |
+| POST | `/api/hook/{密钥}` | 与 `POST /api/v1/expenses` 相同，给不能设置请求头的 Webhook 用 |
+
+消费字段：`card`（卡片 ID 或卡号后四位）、`amount`、`name` 必填。`currency` 默认取卡片的主结算币种，`account` 是入账币种。外币消费可以用 `settled` 填账单上的入账金额，不填就按当天参考汇率折算。`date` 接受 `YYYY-MM-DD` 或带时区的时间，默认今天。`ref` 是外部唯一编号，用来避免 Webhook 重试导致重复记账。
+
+```sh
+curl -X POST https://你的域名/api/v1/expenses \
+  -H "Authorization: Bearer cf_…" \
+  -H "Content-Type: application/json" \
+  -d '{"card":"8821","amount":"128.50","name":"星巴克","ref":"sms-20261128-001"}'
+```
+
+Webhook 地址里含有密钥，请当作密码保管，并在反向代理中避免记录完整的请求路径。API 按来源地址限流，每分钟 120 次。
 
 ## 部署
 
@@ -38,22 +70,20 @@ mise run build
 mise run start
 ```
 
-生产二进制内置 Web 前端，并在同一端口提供页面和 `/api`。部署时持久化并备份 SQLite，使用 HTTPS 反向代理；在不同设备访问同一个域名即可登录自己的账户。注册和登录采用 `httprate` 限流，同一直接连接地址每分钟共用 30 次请求额度。使用反代时，该额度按代理地址计算。
+生产二进制内置前端，同一端口同时提供页面和 `/api`。部署时持久化并备份 SQLite 文件，并放在 HTTPS 反向代理之后。注册和登录按直连地址限流，每分钟 30 次。
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| CARDFOLIO_ADDR | 127.0.0.1:8080 | Go 监听地址 |
+| CARDFOLIO_ADDR | 127.0.0.1:8080 | 监听地址 |
 | CARDFOLIO_DB | data/cardfolio.db | SQLite 文件路径 |
-| CARDFOLIO_SECURE_COOKIE | 未设置 | 在 HTTPS 反向代理后设为 1 |
+| CARDFOLIO_SECURE_COOKIE | 未设置 | 在 HTTPS 反向代理之后设为 1 |
 
-数据库里的卡包内容可由服务器管理员读取。限制数据库目录及备份的访问权限。
+## 下载与发布
 
-## 下载和发布
+在 [GitHub Releases](https://github.com/imbytecat/cardfolio/releases) 下载对应平台的压缩包，用 `checksums.txt` 校验后运行 `./cardfolio`（Windows 为 `cardfolio.exe`），然后打开 <http://localhost:8080>。
 
-从 [GitHub Releases](https://github.com/imbytecat/cardfolio/releases) 选择 Linux、macOS（darwin）或 Windows，以及 amd64 或 arm64 架构。对照同一版本的 `checksums.txt` 校验下载，解压后运行 `./cardfolio`（Windows 为 `cardfolio.exe`），打开 <http://localhost:8080>。数据库默认保存在启动目录下的 `data/`，也可以用 `CARDFOLIO_DB` 指定固定路径。
-
-推送到 main 或向 main 提交 PR 时，GitHub Actions 会运行测试和生产构建。维护者在待发布提交上推送 `v` 开头的版本标签后，Actions 会通过 GoReleaser 构建六个平台包并上传到 GitHub Release。本地可用 `mise exec -- goreleaser release --snapshot --clean` 验证相同配置。
+向 main 推送或提交 PR 时，GitHub Actions 会运行测试和生产构建。推送 `v` 开头的标签后，GoReleaser 会构建六个平台的包并发布。本地可以用 `mise exec -- goreleaser release --snapshot --clean` 验证。
 
 ## 验证
 
-`mise run test` 运行 Go 测试、前端业务测试、TypeScript 检查和 lint。`mise run build` 验证生产构建。
+`mise run test` 依次运行 Go 测试、Vitest、TypeScript 检查和 oxlint；`mise run build` 验证生产构建。
