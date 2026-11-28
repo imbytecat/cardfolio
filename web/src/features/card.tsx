@@ -12,7 +12,7 @@ import { feeDates } from '@/lib/billing'
 import { daysUntil, formatDate, formatShort } from '@/lib/dates'
 import { money } from '@/lib/money'
 import { networkName, outcomeName, type Card } from '@/lib/model'
-import { byUrgency, progress } from '@/lib/perks'
+import { byUrgency, yearValue } from '@/lib/perks'
 import { regionName } from '@/lib/regions'
 import { templateFromCard } from '@/lib/templates'
 import { BillRow, MissingStatements } from './bills'
@@ -47,10 +47,8 @@ function FeeTab({ card }: { card: Card }) {
   const wallet = useWallet()
   const open = useEditor()
   const fee = feeDates(card)
-  const waivers = wallet.perks.filter((p) => p.cardIds.includes(card.id) && p.type === 'goal' && p.icon === 'fee')
-  const value = wallet.perks
-    .filter((p) => p.cardIds.includes(card.id) && p.type === 'quota' && p.currency === card.currencies[0])
-    .reduce((n, p) => n + progress(p, wallet).value, 0)
+  const waivers = wallet.perks.filter((p) => p.cardIds.includes(card.id) && p.type === 'goal' && p.waivesFee)
+  const year = yearValue(card, wallet.perks)
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -65,9 +63,13 @@ function FeeTab({ card }: { card: Card }) {
           {fee?.next.record && <ToneBadge tone="ok" className="mt-2">{outcomeName[fee.next.record.outcome]}</ToneBadge>}
         </Panel>
         <Panel className="space-y-1 p-5">
-          <p className="text-xs text-muted-foreground">本期权益价值（估算）</p>
-          <p className="tabular text-2xl font-semibold tracking-tight">{money(value, card.currencies[0], { trim: true })}</p>
-          <p className="text-xs text-muted-foreground">按额度类权益的实际使用和“每次约值”计算</p>
+          <p className="text-xs text-muted-foreground">
+            本用卡年度权益价值（{formatShort(year.period.start)} – {formatShort(year.period.end)}）
+          </p>
+          <p className="tabular text-2xl font-semibold tracking-tight">{money(year.value, card.currencies[0], { trim: true })}</p>
+          <p className="text-xs text-muted-foreground">
+            {card.fee ? `约为年费的 ${Math.round((year.value / card.fee) * 100)}% · ` : ''}按额度的实际使用和“每次约值”估算
+          </p>
         </Panel>
       </div>
       {card.feeNote && <p className="rounded-2xl bg-muted/50 px-4 py-3 text-sm">减免政策：{card.feeNote}</p>}

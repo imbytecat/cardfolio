@@ -116,6 +116,8 @@ export type PerkSpec = {
   cap: { count: number; amount: number; cadence: Cadence }
   /** goal: derive progress from expenses on the linked cards. */
   auto: boolean
+  /** goal: completing it waives the card's annual fee. */
+  waivesFee: boolean
   /** goal + auto: only transactions of at least this amount count. */
   minSpend: number
   /** quota by count: rough value of one use, for the fee-vs-value view. */
@@ -188,7 +190,7 @@ export function blankSpec(type: PerkType, currency: string): PerkSpec {
   return {
     type, name: '', icon: 'other', count: type === 'quota' ? 1 : 0, unit: type === 'goal' ? '笔' : '次',
     amount: 0, currency, logic: 'any', cadence: 'year', anchor: type === 'goal' ? 'card' : 'calendar',
-    cap: { count: 0, amount: 0, cadence: 'none' }, auto: type === 'goal', minSpend: 0, value: 0,
+    cap: { count: 0, amount: 0, cadence: 'none' }, auto: type === 'goal', waivesFee: false, minSpend: 0, value: 0,
     notes: '', source: '', start: '', end: '',
   }
 }

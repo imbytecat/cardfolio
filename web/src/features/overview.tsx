@@ -6,9 +6,9 @@ import { EmptyState, PageHeader, Panel, Section, ToneBadge } from '@/components/
 import { PerkGlyph } from '@/components/perk-icon'
 import { Button } from '@/components/ui/button'
 import { agenda, type AgendaItem } from '@/lib/agenda'
-import { useRates, useUpdate, useWallet } from '@/lib/api'
+import { useInHome, useUpdate, useWallet } from '@/lib/api'
 import { formatDate, formatFullDate, today } from '@/lib/dates'
-import { convert, currencyName, decimalRate, money } from '@/lib/money'
+import { currencyName, money } from '@/lib/money'
 import { byUrgency, progress } from '@/lib/perks'
 import { cn } from '@/lib/utils'
 import { InviteList, SharedSummary } from './shared'
@@ -27,16 +27,7 @@ function Outstanding() {
   const unpaid = wallet.bills.filter((b) => !b.paid).sort((a, b) => a.due.localeCompare(b.due))
   const totals = new Map<string, number>()
   for (const b of unpaid) totals.set(b.currency, (totals.get(b.currency) ?? 0) + b.amount)
-  const foreign = [...totals.keys()].some((c) => c !== home)
-  const rates = useRates(home, today(), foreign)
-  let total = totals.get(home) ?? 0
-  let missing = false
-  for (const [c, amount] of totals) {
-    if (c === home) continue
-    const r = rates.data?.[c]?.rate
-    if (r) total += convert(amount, c, home, decimalRate(1 / r))
-    else missing = true
-  }
+  const { total, foreign, missing, pending: converting } = useInHome(totals, home)
   const next = unpaid[0]
   const card = next && wallet.cards.find((c) => c.id === next.cardId)
 
@@ -48,7 +39,7 @@ function Outstanding() {
           <p className="text-sm text-muted-foreground">待还总额{foreign && ` · 折合${currencyName(home)}`}</p>
           <p className="tabular text-4xl font-semibold tracking-tight md:text-5xl">
             {foreign && <span className="mr-1 align-[0.12em] text-[0.6em] font-normal text-muted-foreground">≈</span>}
-            {foreign && rates.isPending ? '…' : money(total, home)}
+            {converting ? '…' : money(total, home)}
           </p>
           {missing && <p className="text-xs text-muted-foreground">部分币种暂无参考汇率，未计入合计</p>}
         </div>
@@ -165,6 +156,9 @@ export function OverviewPage() {
   const items = agenda(wallet)
   const month = today().slice(0, 7)
   const monthly = wallet.expenses.filter((e) => e.date.startsWith(month))
+  const monthTotals = new Map<string, number>()
+  for (const e of monthly) monthTotals.set(e.to, (monthTotals.get(e.to) ?? 0) + e.settled)
+  const spent = useInHome(monthTotals, wallet.homeCurrency)
   const live = wallet.perks.filter((p) => p.type !== 'info' && progress(p, wallet).window.state === 'active')
   const usable = live.filter((p) => p.type === 'quota' && !progress(p, wallet).exhausted)
   const goals = live.filter((p) => p.type === 'goal' && !progress(p, wallet).done)
@@ -196,7 +190,13 @@ export function OverviewPage() {
         <Outstanding />
         <div className="grid grid-cols-3 gap-3 lg:grid-cols-1 lg:gap-4">
           <Stat icon={WalletCards} label="持有卡片" value={`${wallet.cards.length} 张`} hint={`${regions} 个地区`} to="/cards" />
-          <Stat icon={ShoppingBag} label="本月消费" value={`${monthly.length} 笔`} hint={monthly.length ? '查看明细' : '还没有记录'} to="/expenses" />
+          <Stat
+            icon={ShoppingBag}
+            label="本月消费"
+            value={monthly.length ? (spent.foreign ? '≈ ' : '') + money(spent.total, wallet.homeCurrency, { trim: true }) : '—'}
+            hint={monthly.length ? `${monthly.length} 笔` : '还没有记录'}
+            to="/expenses"
+          />
           <Stat icon={Gift} label="可用额度" value={`${usable.length} 项`} hint={goals.length ? `${goals.length} 个任务进行中` : '暂无进行中的任务'} to="/perks" />
         </div>
       </div>

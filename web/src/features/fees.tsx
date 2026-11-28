@@ -15,9 +15,17 @@ function FeeRow({ card }: { card: Card }) {
   const wallet = useWallet()
   const open = useEditor()
   const fee = feeDates(card)
-  const waivers = wallet.perks.filter((p) => p.cardIds.includes(card.id) && p.type === 'goal' && p.icon === 'fee')
-  // Prefer an unrecorded occurrence that just passed over the upcoming one.
-  const pending = fee && !fee.last.record && daysUntil(fee.last.date) >= -60 ? fee.last : fee?.next
+  const waivers = wallet.perks.filter((p) => p.cardIds.includes(card.id) && p.type === 'goal' && p.waivesFee)
+  // Only ask for a record around the charge: a fee that just passed unrecorded, or one due within 60 days.
+  const due =
+    fee && card.fee !== 0
+      ? !fee.last.record && daysUntil(fee.last.date) >= -60
+        ? fee.last
+        : !fee.next.record && daysUntil(fee.next.date) <= 60
+          ? fee.next
+          : null
+      : null
+  const recorded = fee?.next.record ?? fee?.last.record
   const days = fee ? daysUntil(fee.next.date) : null
   return (
     <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center">
@@ -50,12 +58,16 @@ function FeeRow({ card }: { card: Card }) {
             <p className="text-xs text-muted-foreground">未设置年费日</p>
           )}
         </div>
-        {pending?.record ? (
-          <ToneBadge tone={pending.record.outcome === 'paid' ? 'muted' : 'ok'}>{outcomeName[pending.record.outcome]}</ToneBadge>
-        ) : fee && card.fee !== 0 ? (
-          <Button size="sm" variant="outline" onClick={() => open({ kind: 'fee', card, date: pending!.date })}>
-            记录
+        {due ? (
+          <Button size="sm" variant="outline" onClick={() => open({ kind: 'fee', card, date: due.date })}>
+            记录结果
           </Button>
+        ) : recorded ? (
+          <button type="button" onClick={() => open({ kind: 'fee', card, date: (fee?.next.record ? fee.next : fee!.last).date })}>
+            <ToneBadge tone={recorded.outcome === 'paid' ? 'muted' : 'ok'}>
+              {(fee?.next.record ? '' : '上次') + outcomeName[recorded.outcome]}
+            </ToneBadge>
+          </button>
         ) : !fee ? (
           <Button size="sm" variant="ghost" onClick={() => open({ kind: 'card', card })}>
             设置

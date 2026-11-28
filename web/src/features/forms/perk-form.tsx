@@ -44,6 +44,7 @@ const schema = z
     capCount: z.string(),
     capCadence: z.enum(['none', 'month', 'quarter', 'half', 'year']),
     auto: z.boolean(),
+    waivesFee: z.boolean(),
     minSpend: z.string(),
     value: z.string(),
     start: z.string(),
@@ -109,7 +110,7 @@ export function PerkForm({
       capOn: !!(initial.cap.count || initial.cap.amount),
       capCount: initial.cap.count ? String(initial.cap.count) : initial.cap.amount ? amountInput(initial.cap.amount, initial.currency) : '',
       capCadence: initial.cap.cadence === 'none' && !initial.cap.count && !initial.cap.amount ? 'year' : initial.cap.cadence,
-      auto: initial.auto, minSpend: amountInput(initial.minSpend, initial.currency), value: amountInput(initial.value, initial.currency),
+      auto: initial.auto, waivesFee: initial.waivesFee, minSpend: amountInput(initial.minSpend, initial.currency), value: amountInput(initial.value, initial.currency),
       start: initial.start || (template ? '' : periodStart(initial.cadence, initial.anchor, cards.filter((c) => initial.cardIds.includes(c.id)))),
       end: initial.end, notes: initial.notes, source: initial.source, template,
     },
@@ -118,6 +119,7 @@ export function PerkForm({
   const errors = form.formState.errors
   const [iconTouched, setIconTouched] = useState(!fresh)
   const [startTouched, setStartTouched] = useState(!fresh)
+  const [waiveTouched, setWaiveTouched] = useState(!fresh)
   const chosen = cards.filter((c) => v.cardIds.includes(c.id))
   const allowed = currencies ?? [...new Set((chosen.length ? chosen : cards).flatMap((c) => c.currencies))]
   const byCount = v.measure === 'count'
@@ -135,9 +137,11 @@ export function PerkForm({
     return onSubmit({
       type: x.type, name: x.name.trim(), icon: x.icon as PerkIcon, cardIds: template ? [] : x.cardIds,
       count, unit: x.unit || '次', amount, currency: allowed.includes(x.currency) ? x.currency : allowed[0],
-      logic: x.logic, cadence: x.cadence, anchor: x.cadence === 'none' || x.cadence === 'month' ? 'calendar' : x.anchor,
+      logic: x.logic,
+      cadence: x.type === 'info' ? 'none' : x.cadence,
+      anchor: x.type === 'info' || x.cadence === 'none' || x.cadence === 'month' ? 'calendar' : x.anchor,
       cap: { count: byCount ? capValue : 0, amount: byCount ? 0 : capValue, cadence: capValue ? x.capCadence : 'none' },
-      auto: goal && x.auto, minSpend: goal && x.auto ? money(x.minSpend) : 0,
+      auto: goal && x.auto, waivesFee: goal && x.waivesFee && (template || x.cardIds.length === 1), minSpend: goal && x.auto ? money(x.minSpend) : 0,
       value: quota && byCount ? money(x.value) : 0,
       notes: x.notes.trim(), source: x.source, start: x.start, end: x.end,
     })
@@ -180,6 +184,7 @@ export function PerkForm({
                   onClick={() => {
                     field.onChange(k.type)
                     if (k.type === 'goal') {
+                      if (!waiveTouched) form.setValue('waivesFee', suggestIcon(v.name) === 'fee')
                       form.setValue('auto', true)
                       if (!v.unit || v.unit === '次') form.setValue('unit', '笔')
                     }
@@ -228,6 +233,7 @@ export function PerkForm({
               {...form.register('name', {
                 onChange: (e) => {
                   if (!iconTouched) form.setValue('icon', suggestIcon(e.target.value))
+                  if (!waiveTouched) form.setValue('waivesFee', suggestIcon(e.target.value) === 'fee')
                 },
               })}
             />
@@ -380,10 +386,32 @@ export function PerkForm({
                 </FormField>
               )}
             </div>
+            {(template || v.cardIds.length === 1) && (
+              <label className="flex items-center justify-between gap-3 rounded-2xl bg-muted/50 p-3 text-sm">
+                <span>
+                  达成后免除年费
+                  <span className="block text-xs text-muted-foreground">标记兑现时，会同时把这张卡对应的年费记为“已减免”，年费页也会显示进度</span>
+                </span>
+                <Controller
+                  control={form.control}
+                  name="waivesFee"
+                  render={({ field }) => (
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={(on) => {
+                        field.onChange(on)
+                        setWaiveTouched(true)
+                      }}
+                    />
+                  )}
+                />
+              </label>
+            )}
           </FormSection>
         )}
 
-        <FormSection title="周期">
+        <FormSection title={v.type === 'info' ? '有效期' : '周期'}>
+          {v.type !== 'info' && (
           <Controller
             control={form.control}
             name="cadence"
@@ -402,12 +430,13 @@ export function PerkForm({
               >
                 {cadences.map((c) => (
                   <ToggleGroupItem key={c} value={c}>
-                    {c === 'none' ? (v.type === 'info' ? '长期' : '一次性') : cadenceName[c]}
+                    {c === 'none' ? '一次性' : cadenceName[c]}
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
             )}
           />
+          )}
           {(v.cadence === 'quarter' || v.cadence === 'half' || v.cadence === 'year') && v.type !== 'info' && (
             <Controller
               control={form.control}
@@ -429,7 +458,11 @@ export function PerkForm({
                     <ToggleGroupItem value="card">用卡年度</ToggleGroupItem>
                   </ToggleGroup>
                   <p className="text-xs text-muted-foreground">
-                    {field.value === 'card' ? '从卡片的“年费日 / 用卡年度起算”开始计算，每年同日重置。' : '按自然日历重置，例如每年 1 月 1 日。'}
+                    {field.value === 'card'
+                      ? chosen.some((c) => c.anniversary)
+                        ? '从卡片的“年费日 / 用卡年度起算”开始计算，每年同日重置。'
+                        : '所选卡片还没设置年费日，暂按生效日期起算；在卡片里设置后会自动对齐。'
+                      : '按自然日历重置，例如每年 1 月 1 日。'}
                   </p>
                 </div>
               )}

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
-  CalendarClock, ChevronsUpDown, Gift, HandCoins, LayoutDashboard, LogOut, Monitor, Moon, Plus, ReceiptText, Settings,
+  CalendarClock, ChevronsUpDown, Ellipsis, Gift, HandCoins, LayoutDashboard, LogOut, Monitor, Moon, Plus, ReceiptText, Settings,
   ShoppingBag, Sun, WalletCards, type LucideIcon,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/sidebar'
 import { agenda } from '@/lib/agenda'
 import { useAuth, useSharedWithMe, useWallet } from '@/lib/api'
+import { daysUntil } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 
 type NavItem = { to: '/' | '/cards' | '/perks' | '/expenses' | '/bills' | '/fees' | '/split'; title: string; icon: LucideIcon }
@@ -48,7 +49,7 @@ function useActive() {
 function UserMenu({ email }: { email: string }) {
   const { signOut } = useAuth()
   const { theme = 'system', setTheme } = useTheme()
-  const { isMobile, setOpenMobile } = useSidebar()
+  const { isMobile } = useSidebar()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -68,10 +69,6 @@ function UserMenu({ email }: { email: string }) {
           <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings" onClick={() => setOpenMobile(false)} />}>
-          <Settings />
-          设置与模板
-        </DropdownMenuItem>
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
             {theme === 'dark' ? <Moon /> : theme === 'light' ? <Sun /> : <Monitor />}
@@ -146,6 +143,12 @@ function AppSidebar({ email }: { email: string }) {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
+            <SidebarMenuButton isActive={active('/settings')} tooltip="设置" render={<Link to="/settings" onClick={() => setOpenMobile(false)} />}>
+              <Settings />
+              <span>设置</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
             <UserMenu email={email} />
           </SidebarMenuItem>
         </SidebarMenu>
@@ -157,6 +160,8 @@ function AppSidebar({ email }: { email: string }) {
 function QuickAdd() {
   const open = useEditor()
   const wallet = useWallet()
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  if (path === '/expenses') return null // the page has its own button
   return (
     <Button size="sm" onClick={() => open(wallet.cards.length ? { kind: 'expense' } : { kind: 'card' })}>
       <Plus />
@@ -165,12 +170,20 @@ function QuickAdd() {
   )
 }
 
+/** Phones get the four everyday pages; “更多” opens the full sidebar (bills, fees, split, settings, sign-out). */
+const tabs: NavItem['to'][] = ['/', '/cards', '/perks', '/expenses']
+
 function TabBar() {
   const active = useActive()
-  const nav = useNav()
+  const { setOpenMobile } = useSidebar()
+  const incoming = useSharedWithMe()
+  const wallet = useWallet()
+  const nav = pages.filter((p) => tabs.includes(p.to))
+  const elsewhere = !tabs.some((t) => active(t))
+  const attention = (incoming.data?.invites.length ?? 0) > 0 || wallet.bills.some((b) => !b.paid && daysUntil(b.due) <= 3)
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
-      <div className="grid" style={{ gridTemplateColumns: `repeat(${nav.length}, minmax(0, 1fr))` }}>
+      <div className="grid grid-cols-5">
         {nav.map(({ to, title, icon: Icon }) => (
           <Link
             key={to}
@@ -184,6 +197,15 @@ function TabBar() {
             {title}
           </Link>
         ))}
+        <button
+          type="button"
+          onClick={() => setOpenMobile(true)}
+          className={cn('relative flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-muted-foreground', elsewhere && 'text-foreground')}
+        >
+          <Ellipsis className={cn('size-5', elsewhere && 'stroke-[2.2]')} />
+          更多
+          {attention && <span className="absolute top-1.5 left-1/2 ml-2 size-2 rounded-full bg-destructive" />}
+        </button>
       </div>
     </nav>
   )

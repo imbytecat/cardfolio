@@ -12,6 +12,7 @@ import { useAccount, useAuth, useUpdate, useWallet } from '@/lib/api'
 import { today } from '@/lib/dates'
 import { regionName } from '@/lib/regions'
 import { parseTemplates } from '@/lib/templates'
+import { ChangePassword, DeleteAccount } from './account'
 import { ApiAccess } from './api-access'
 
 function download(name: string, data: unknown) {
@@ -58,8 +59,8 @@ export function SettingsPage() {
       <div className="space-y-10">
         <Section title="偏好">
           <Panel className="divide-y">
-            <Row title="常用币种" description="用于折算待还总额">
-              <CurrencySelect value={wallet.homeCurrency} onChange={(c) => void update((w) => ({ ...w, homeCurrency: c }), '已更新常用币种')} className="w-52" />
+            <Row title="汇总币种" description="待还总额、本月消费等合计会折算成这个币种">
+              <CurrencySelect value={wallet.homeCurrency} onChange={(c) => void update((w) => ({ ...w, homeCurrency: c }), '已更新汇总币种')} className="w-52" />
             </Row>
             <Row title="分账" description="把副卡或代付的消费划给家人朋友，记下谁还欠你多少。关闭后数据会保留">
               <Switch
@@ -150,6 +151,12 @@ export function SettingsPage() {
                 <LogOut />
                 退出登录
               </Button>
+            </Row>
+            <Row title="密码" description="修改后，其他设备需要重新登录">
+              <ChangePassword />
+            </Row>
+            <Row title="删除账户" description="永久删除账户和其中的全部数据">
+              <DeleteAccount />
             </Row>
           </Panel>
         </Section>

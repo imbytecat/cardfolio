@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { getRouteApi } from '@tanstack/react-router'
-import { Check, ListChecks, Plug, ShoppingBag, X } from 'lucide-react'
+import { Check, ListChecks, Plug, Search, ShoppingBag, X } from 'lucide-react'
 import { CardChip } from '@/components/card-face'
 import { useEditor } from '@/components/editor-context'
 import { EmptyState, PageHeader, Panel } from '@/components/page'
 import { PersonAvatar } from '@/components/person-avatar'
 import { Button } from '@/components/ui/button'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useUpdate, useWallet } from '@/lib/api'
 import { formatDate } from '@/lib/dates'
@@ -113,7 +114,9 @@ export function ExpensesPage() {
   const { card = 'all' } = route.useSearch()
   const navigate = route.useNavigate()
   const [picked, setPicked] = useState<Set<string> | null>(null)
-  const list = wallet.expenses.filter((e) => card === 'all' || e.cardId === card).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const list = wallet.expenses.filter((e) => (card === 'all' || e.cardId === card) && (!q || e.name.toLowerCase().includes(q))).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
   const months = new Map<string, Expense[]>()
   for (const e of list) months.set(e.date.slice(0, 7), [...(months.get(e.date.slice(0, 7)) ?? []), e])
   const byId = (id: string) => wallet.cards.find((c) => c.id === id)!
@@ -154,6 +157,7 @@ export function ExpensesPage() {
         </EmptyState>
       ) : (
         <div className={cn('space-y-8', picked && 'pb-24')}>
+          <div className="flex flex-col gap-3 sm:flex-row">
           <Select value={card} onValueChange={(v) => void navigate({ search: v === 'all' ? {} : { card: v as string } })}>
             <SelectTrigger className="w-full sm:w-72">
               <SelectValue>{() => (selected ? <CardChip card={selected} /> : '全部卡片')}</SelectValue>
@@ -167,6 +171,13 @@ export function ExpensesPage() {
               ))}
             </SelectContent>
           </Select>
+          <InputGroup className="sm:w-64">
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput placeholder="搜索消费说明" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </InputGroup>
+          </div>
           {[...months].map(([month, rows]) => {
             const totals = new Map<string, number>()
             for (const e of rows) totals.set(e.to, (totals.get(e.to) ?? 0) + e.settled)
@@ -200,7 +211,7 @@ export function ExpensesPage() {
               </section>
             )
           })}
-          {!list.length && <p className="py-10 text-center text-sm text-muted-foreground">这张卡还没有消费记录</p>}
+          {!list.length && <p className="py-10 text-center text-sm text-muted-foreground">{q ? '没有匹配的消费' : '这张卡还没有消费记录'}</p>}
         </div>
       )}
       {picked && <SplitBar ids={[...picked]} onDone={() => setPicked(null)} />}

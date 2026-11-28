@@ -1,5 +1,5 @@
 import { dayInMonth, daysUntil, formatShort, fromISO, shiftDays, today, type ISODate } from './dates'
-import type { Bill, Card, FeeRecord } from './model'
+import type { Bill, Card, Expense, FeeRecord } from './model'
 
 /** The most recent statement date on or before `on`, or '' when the statement day is unknown. */
 export function lastStatement(card: Pick<Card, 'statementDay'>, on: ISODate = today()): ISODate {
@@ -46,4 +46,17 @@ export function dueTone(b: Bill): { label: string; tone: 'danger' | 'warn' | 'in
   if (d < 0) return { label: `逾期 ${-d} 天`, tone: 'danger' }
   if (d === 0) return { label: '今天到期', tone: 'danger' }
   return { label: `${d} 天后到期`, tone: d <= 3 ? 'warn' : d <= 10 ? 'info' : 'muted' }
+}
+
+/** The statement cycle closing on `statement`: from the day after the previous statement. */
+export function cycleOf(card: Pick<Card, 'statementDay'>, statement: ISODate): { start: ISODate; end: ISODate } | null {
+  if (!card.statementDay || !statement) return null
+  return { start: shiftDays(lastStatement(card, shiftDays(statement, -1)), 1), end: statement }
+}
+
+/** Recorded spending in one statement cycle and settlement currency, to suggest a bill amount. */
+export function cycleSpend(card: Pick<Card, 'id' | 'statementDay'>, expenses: Expense[], statement: ISODate, currency: string) {
+  const cycle = cycleOf(card, statement)
+  const rows = cycle ? expenses.filter((e) => e.cardId === card.id && e.to === currency && e.date >= cycle.start && e.date <= cycle.end) : []
+  return { cycle, count: rows.length, amount: rows.reduce((n, e) => n + e.settled, 0) }
 }

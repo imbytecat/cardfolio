@@ -214,3 +214,19 @@ export function byUrgency(w: Pick<Wallet, 'cards' | 'expenses'>) {
     return rank(a, pa) - rank(b, pb) || (pa.daysLeft ?? 9999) - (pb.daysLeft ?? 9999) || a.name.localeCompare(b.name)
   }
 }
+
+/** The card year containing `on`: from the card's anniversary, or the calendar year without one. */
+export function cardYear(card: Pick<Card, 'anniversary'>, on: ISODate = today()): Period {
+  return periodAt(card.anniversary || '2000-01-01', 'year', on)!
+}
+
+/** Rough value a card's quota perks delivered this card year, in the card's primary currency. */
+export function yearValue(card: Card, perks: Perk[], on: ISODate = today()) {
+  const period = cardYear(card, on)
+  let value = 0
+  for (const p of perks) {
+    if (p.type !== 'quota' || !p.cardIds.includes(card.id) || p.currency !== card.currencies[0]) continue
+    for (const l of p.logs) if (within(l.date, period) && l.date <= on) value += p.count > 0 ? l.count * p.value : l.amount
+  }
+  return { period, value }
+}

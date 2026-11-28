@@ -33,12 +33,14 @@ type PerkSpec struct {
 	Anchor   string `json:"anchor"`
 	Cap      Cap    `json:"cap"`
 	Auto     bool   `json:"auto"`
-	MinSpend int64  `json:"minSpend"`
-	Value    int64  `json:"value"`
-	Notes    string `json:"notes"`
-	Source   string `json:"source"`
-	Start    string `json:"start"`
-	End      string `json:"end"`
+	// WaivesFee marks a goal whose completion waives the card's annual fee.
+	WaivesFee bool   `json:"waivesFee"`
+	MinSpend  int64  `json:"minSpend"`
+	Value     int64  `json:"value"`
+	Notes     string `json:"notes"`
+	Source    string `json:"source"`
+	Start     string `json:"start"`
+	End       string `json:"end"`
 }
 
 type PerkLog struct {
@@ -87,6 +89,9 @@ func (s PerkSpec) valid(currencies []string, template bool) bool {
 		return false
 	}
 	if !amount(s.Cap.Count) || !amount(s.Cap.Amount) || !slices.Contains(cadences, s.Cap.Cadence) || !amount(s.MinSpend) || !amount(s.Value) || len(s.Notes) > 12000 || (s.Source != "" && !webURL(s.Source)) {
+		return false
+	}
+	if s.WaivesFee && s.Type != "goal" {
 		return false
 	}
 	switch s.Type {

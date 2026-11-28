@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import { agenda } from './agenda'
-import { dueAfter, feeDates, lastStatement, missingStatement } from './billing'
+import { cycleOf, cycleSpend, dueAfter, feeDates, lastStatement, missingStatement } from './billing'
 import { amountInput, convert, decimalRate, money, parseAmount, rateFor } from './money'
 import { blankCard, blankSpec, emptyWallet, normalize, perkFromSpec, type Card, type Expense, type Perk, type Wallet } from './model'
-import { needText, periodAt, progress, ruleText, statusOf, suggestIcon, windowOf } from './perks'
+import { cardYear, needText, periodAt, progress, ruleText, statusOf, suggestIcon, windowOf, yearValue } from './perks'
 import { assign, balances, ledger, removePerson } from './split'
 import { cardFromTemplate, parseTemplates, perksFromTemplate, templateFromCard } from './templates'
 
@@ -212,5 +212,31 @@ describe('split ledger', () => {
     expect(w.split.settlements).toEqual([])
     expect(w.expenses.find((e) => e.id === 'a')).not.toHaveProperty('shares')
     expect(w.expenses.find((e) => e.id === 'b')?.shares).toEqual([{ personId: 'mom', amount: 3000 }])
+  })
+})
+
+describe('statement cycles and card years', () => {
+  test('a cycle runs from the day after the previous statement', () => {
+    expect(cycleOf({ statementDay: 5 }, '2026-11-05')).toEqual({ start: '2026-10-06', end: '2026-11-05' })
+    expect(cycleOf({ statementDay: 31 }, '2026-02-28')).toEqual({ start: '2026-02-01', end: '2026-02-28' })
+    expect(cycleOf({ statementDay: 0 }, '2026-11-05')).toBeNull()
+    const c = card({ statementDay: 5, currencies: ['CNY', 'USD'] })
+    const spend = cycleSpend(c, [
+      expense({ id: 'in', date: '2026-10-06', settled: 1000 }),
+      expense({ id: 'edge', date: '2026-11-05', settled: 2000 }),
+      expense({ id: 'next', date: '2026-11-06', settled: 4000 }),
+      expense({ id: 'usd', date: '2026-10-20', to: 'USD', settled: 8000 }),
+    ], '2026-11-05', 'CNY')
+    expect(spend).toMatchObject({ count: 2, amount: 3000 })
+  })
+  test('value delivered this card year', () => {
+    const c = card({ anniversary: '2025-12-20', currencies: ['CNY'] })
+    const lounge = perk({ count: 6, value: 20000, logs: [
+      { id: 'a', date: '2026-03-01', count: 1, amount: 0, note: '', done: false },
+      { id: 'b', date: '2025-11-01', count: 1, amount: 0, note: '', done: false },
+    ] })
+    const ride = perk({ count: 0, amount: 1000, logs: [{ id: 'c', date: '2026-06-01', count: 0, amount: 650, note: '', done: false }] })
+    expect(cardYear(c, '2026-06-01')).toEqual({ start: '2025-12-20', end: '2026-12-19' })
+    expect(yearValue(c, [lounge, ride], '2026-06-01').value).toBe(20650)
   })
 })

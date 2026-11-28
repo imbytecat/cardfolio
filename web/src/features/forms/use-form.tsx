@@ -3,7 +3,8 @@ import { DatePicker, MoneyInput } from '@/components/pickers'
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useUpdate, useWallet } from '@/lib/api'
-import { today } from '@/lib/dates'
+import { feeDates } from '@/lib/billing'
+import { formatShort, today } from '@/lib/dates'
 import { parseAmount } from '@/lib/money'
 import { uid, type Perk, type PerkLog } from '@/lib/model'
 import { measure, progress } from '@/lib/perks'
@@ -23,6 +24,13 @@ export function UseForm({ perk, onDone }: { perk: Perk; onDone: () => void }) {
   const [error, setError] = useState('')
   const min = perk.start
   const max = perk.end && perk.end < today() ? perk.end : today()
+  // A fee-waiver goal settles the annual fee charged right after its period.
+  const waived = perk.waivesFee
+    ? wallet.cards.flatMap((card) => {
+        const fee = perk.cardIds.includes(card.id) ? feeDates(card, p.window.end || today()) : null
+        return fee && !fee.next.record ? [{ card, date: fee.next.date }] : []
+      })
+    : []
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -35,9 +43,17 @@ export function UseForm({ perk, onDone }: { perk: Perk; onDone: () => void }) {
     const log: PerkLog = mode === 'done'
       ? { id: uid(), date, count: 0, amount: 0, note: note.trim(), done: true }
       : { id: uid(), date, count: n, amount: a, note: note.trim(), done: false }
+    const fees = mode === 'done' ? waived : []
     await update(
-      (w) => ({ ...w, perks: w.perks.map((x) => (x.id === perk.id ? { ...x, logs: [...x.logs, log] } : x)) }),
-      mode === 'done' ? '已标记兑现' : '已记录',
+      (w) => ({
+        ...w,
+        perks: w.perks.map((x) => (x.id === perk.id ? { ...x, logs: [...x.logs, log] } : x)),
+        cards: w.cards.map((c) => {
+          const fee = fees.find((f) => f.card.id === c.id)
+          return fee ? { ...c, feeLog: [...c.feeLog, { date: fee.date, outcome: 'waived' as const, amount: 0 }].sort((a, b) => a.date.localeCompare(b.date)) } : c
+        }),
+      }),
+      mode === 'done' ? (fees.length ? '已标记兑现，年费记为已减免' : '已标记兑现') : '已记录',
     )
     onDone()
   }
@@ -76,6 +92,11 @@ export function UseForm({ perk, onDone }: { perk: Perk; onDone: () => void }) {
         <FormField label="备注" htmlFor="use-note" hint={goal && mode === 'use' ? '银行口径与消费记录不一致时，可在这里补记差额' : undefined}>
           <Input id="use-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder={mode === 'done' ? '例如 年费已减免、礼品已到账' : '例如 浦东 T2 贵宾厅'} />
         </FormField>
+        {mode === 'done' && waived.map((f) => (
+          <p key={f.card.id} className="rounded-2xl bg-success/10 px-4 py-3 text-sm text-success">
+            同时记录 {f.card.bank} {f.card.name} {formatShort(f.date)} 的年费为“已减免”
+          </p>
+        ))}
         {error && <p className="text-sm text-destructive">{error}</p>}
       </FormBody>
       <FormFooter pending={pending} submitLabel={mode === 'done' ? '标记兑现' : '记录'} />

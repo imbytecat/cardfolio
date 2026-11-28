@@ -3,9 +3,9 @@ import { CardSelect, DatePicker, MoneyInput } from '@/components/pickers'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useUpdate, useWallet } from '@/lib/api'
-import { dueAfter, lastStatement } from '@/lib/billing'
-import { today } from '@/lib/dates'
-import { amountInput, parseAmount } from '@/lib/money'
+import { cycleSpend, dueAfter, lastStatement } from '@/lib/billing'
+import { formatShort, today } from '@/lib/dates'
+import { amountInput, money, parseAmount } from '@/lib/money'
 import { uid, upsert, type Bill } from '@/lib/model'
 import { FormBody, FormField, FormFooter, FormRow } from './shared'
 
@@ -16,13 +16,16 @@ export function BillForm({ bill, cardId, statement, onDone }: { bill?: Bill; car
   const current = wallet.cards.find((c) => c.id === card) ?? wallet.cards[0]
   const initialStatement = bill?.statement ?? statement ?? (lastStatement(current) || today())
   const [currency, setCurrency] = useState(bill?.currency ?? current.currencies[0])
-  const [amount, setAmount] = useState(bill ? amountInput(bill.amount, bill.currency) : '')
+  // Until the user types, the amount follows the spending recorded in this statement cycle.
+  const [typed, setTyped] = useState<string | null>(bill ? amountInput(bill.amount, bill.currency) : null)
   const [close, setClose] = useState(initialStatement)
   const [due, setDue] = useState(bill?.due ?? (dueAfter(current, initialStatement) || ''))
   const [paid, setPaid] = useState(bill?.paid ?? false)
   const [paidOn, setPaidOn] = useState(bill?.paidOn || today())
   const [error, setError] = useState('')
   const unit = current.currencies.includes(currency) ? currency : current.currencies[0]
+  const spend = cycleSpend(current, wallet.expenses, close, unit)
+  const amount = typed ?? (spend.amount ? amountInput(spend.amount, unit) : '')
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -60,8 +63,23 @@ export function BillForm({ bill, cardId, statement, onDone }: { bill?: Bill; car
           />
         </FormField>
         <FormRow>
-          <FormField label="账单金额" htmlFor="bill-amount">
-            <MoneyInput id="bill-amount" value={amount} onChange={setAmount} currency={unit} />
+          <FormField
+            label="账单金额"
+            htmlFor="bill-amount"
+            hint={
+              spend.cycle && spend.count > 0 ? (
+                <>
+                  本期 {formatShort(spend.cycle.start)}–{formatShort(spend.cycle.end)} 已记 {spend.count} 笔，合计 {money(spend.amount, unit)}
+                  {typed !== null && typed !== amountInput(spend.amount, unit) && (
+                    <button type="button" className="ml-1 text-info hover:underline" onClick={() => setTyped(null)}>
+                      用合计
+                    </button>
+                  )}
+                </>
+              ) : undefined
+            }
+          >
+            <MoneyInput id="bill-amount" value={amount} onChange={setTyped} currency={unit} />
           </FormField>
           {current.currencies.length > 1 && (
             <FormField label="币种账户">

@@ -44,7 +44,7 @@ const specSchema = z.object({
   count: minor, unit: z.string().max(48), amount: minor, currency: code,
   logic: z.enum(['any', 'all']), cadence, anchor: z.enum(['calendar', 'card']),
   cap: z.object({ count: minor, amount: minor, cadence }),
-  auto: z.boolean(), minSpend: minor, value: minor,
+  auto: z.boolean(), waivesFee: z.boolean(), minSpend: minor, value: minor,
   notes: z.string().max(12000), source: z.union([z.literal(''), z.url({ protocol: /^https?$/ })]),
   start: date, end: date,
 })

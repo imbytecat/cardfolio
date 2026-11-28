@@ -31,7 +31,7 @@ func sampleWallet() Wallet {
 	w.Expenses = []Expense{{ID: "e1", CardID: "icbc", Name: "东京晚餐", Date: "2026-11-20", From: "JPY", To: "USD", Original: 12800, Settled: 8532, Rate: "0.006666", RateDate: "2026-11-20", Source: "manual"}}
 	w.Perks = []Perk{
 		{ID: "lounge", CardIDs: []string{"icbc"}, PerkSpec: PerkSpec{Type: "quota", Name: "机场贵宾厅", Icon: "lounge", Count: 6, Unit: "次", Currency: "CNY", Logic: "any", Cadence: "year", Anchor: "calendar", Cap: Cap{Cadence: "none"}, Value: 20000, Start: "2026-01-01"}, Logs: []PerkLog{{ID: "l1", Date: "2026-05-01", Count: 1}}},
-		{ID: "waiver", CardIDs: []string{"icbc"}, PerkSpec: PerkSpec{Type: "goal", Name: "年费刷免", Icon: "fee", Count: 15, Unit: "笔", Amount: 1000000, Currency: "CNY", Logic: "any", Cadence: "year", Anchor: "card", Cap: Cap{Cadence: "none"}, Auto: true, Start: "2026-03-01"}, Excluded: []string{"e1"}},
+		{ID: "waiver", CardIDs: []string{"icbc"}, PerkSpec: PerkSpec{Type: "goal", Name: "年费刷免", Icon: "fee", Count: 15, Unit: "笔", Amount: 1000000, Currency: "CNY", Logic: "any", Cadence: "year", Anchor: "card", Cap: Cap{Cadence: "none"}, Auto: true, WaivesFee: true, Start: "2026-03-01"}, Excluded: []string{"e1"}},
 		{ID: "rescue", CardIDs: []string{"icbc", "hsbc"}, PerkSpec: PerkSpec{Type: "info", Name: "道路救援", Icon: "insurance", Currency: "USD", Logic: "any", Cadence: "none", Anchor: "calendar", Cap: Cap{Cadence: "none"}, Start: "2026-01-01"}},
 	}
 	w.Split = Split{Enabled: true, People: []Person{{ID: "gf", Name: "女朋友", Color: "rose"}}, Settlements: []Settlement{{ID: "s1", PersonID: "gf", Date: "2026-11-21", Currency: "USD", Amount: 5000}}}
@@ -64,6 +64,7 @@ func TestWalletValidation(t *testing.T) {
 		"quota with two measures":    func(w *Wallet) { w.Perks[0].Amount = 100 },
 		"goal without target":        func(w *Wallet) { w.Perks[1].Count, w.Perks[1].Amount = 0, 0 },
 		"info with a counter":        func(w *Wallet) { w.Perks[2].Count = 1 },
+		"quota waiving the fee":      func(w *Wallet) { w.Perks[0].WaivesFee = true },
 		"perk currency not on card":  func(w *Wallet) { w.Perks[0].Currency = "JPY" },
 		"perk on missing card":       func(w *Wallet) { w.Perks[0].CardIDs = []string{"gone"} },
 		"log before start":           func(w *Wallet) { w.Perks[0].Logs[0].Date = "2025-12-31" },

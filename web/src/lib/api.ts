@@ -1,5 +1,7 @@
 import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { today } from './dates'
+import { convert, decimalRate } from './money'
 import { normalize, type Expense, type Network, type Person, type Settlement, type Wallet } from './model'
 
 type Account = { email: string; revision: string; data: Wallet }
@@ -132,6 +134,21 @@ export function useAuth() {
   return { signIn, signOut }
 }
 
+/** Sums amounts in several currencies into `home` with today's reference rates. */
+export function useInHome(totals: Map<string, number>, home: string) {
+  const foreign = [...totals.keys()].some((c) => c !== home)
+  const rates = useRates(home, today(), foreign)
+  let total = totals.get(home) ?? 0
+  let missing = false
+  for (const [code, amount] of totals) {
+    if (code === home) continue
+    const rate = rates.data?.[code]?.rate
+    if (rate) total += convert(amount, code, home, decimalRate(1 / rate))
+    else missing = true
+  }
+  return { total, foreign, missing, pending: foreign && rates.isPending }
+}
+
 type Quote = { base: string; quote: string; date: string; rate: number }
 /** Reference rates from the server's Frankfurter proxy. Past dates never change. */
 export function useRates(base: string, date: string, enabled = true) {
@@ -193,5 +210,23 @@ export function useLinkActions() {
     unlink: useMutation({ mutationFn: (personId: string) => request(`me/split/links/${personId}`, { method: 'DELETE' }), onSuccess: done('links', '已取消关联'), onError }),
     accept: useMutation({ mutationFn: (id: number) => request(`me/split/shared/${id}/accept`, { method: 'POST' }), onSuccess: done('shared', '已接受，可以查看对方记给你的账了'), onError }),
     leave: useMutation({ mutationFn: (id: number) => request(`me/split/shared/${id}`, { method: 'DELETE' }), onSuccess: done('shared', '已退出'), onError }),
+  }
+}
+
+export function useAccountActions() {
+  const client = useQueryClient()
+  return {
+    changePassword: useMutation({
+      mutationFn: (body: { current: string; next: string }) => request('me/password', { method: 'POST', body }),
+      onSuccess: () => toast.success('密码已修改，其他设备需要重新登录'),
+    }),
+    deleteAccount: useMutation({
+      mutationFn: (password: string) => request('me/delete', { method: 'POST', body: { password } }),
+      onSuccess: () => {
+        client.setQueryData(accountQuery.queryKey, null)
+        forgetAccountData(client)
+        tabs?.postMessage('auth')
+      },
+    }),
   }
 }

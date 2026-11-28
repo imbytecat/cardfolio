@@ -6,7 +6,7 @@ import { EmptyState, PageHeader, Panel, Section } from '@/components/page'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useUpdate, useWallet } from '@/lib/api'
-import { missingStatement } from '@/lib/billing'
+import { cycleSpend, missingStatement } from '@/lib/billing'
 import { formatShort, today } from '@/lib/dates'
 import { money } from '@/lib/money'
 import type { Bill, Card } from '@/lib/model'
@@ -51,7 +51,7 @@ export function MissingStatements({ cards }: { cards: Card[] }) {
   const open = useEditor()
   const missing = cards.flatMap((c) => {
     const m = missingStatement(c, wallet.bills)
-    return m ? [{ card: c, ...m }] : []
+    return m ? [{ card: c, ...m, spend: cycleSpend(c, wallet.expenses, m.statement, c.currencies[0]) }] : []
   })
   if (!missing.length) return null
   return (
@@ -61,7 +61,8 @@ export function MissingStatements({ cards }: { cards: Card[] }) {
           <div className="min-w-0 flex-1">
             <CardChip card={m.card} className="text-sm" />
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {formatShort(m.statement)} 已出账，金额待录入{m.due && ` · ${formatShort(m.due)} 到期`}
+              {formatShort(m.statement)} 已出账{m.due && ` · ${formatShort(m.due)} 到期`}
+              {m.spend.count > 0 ? ` · 本期已记 ${m.spend.count} 笔，合计 ${money(m.spend.amount, m.card.currencies[0])}` : ' · 金额待录入'}
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={() => open({ kind: 'bill', cardId: m.card.id, statement: m.statement })}>
