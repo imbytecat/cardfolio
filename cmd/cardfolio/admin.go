@@ -23,14 +23,6 @@ func (s server) isAdmin(id int64) bool {
 	return s.db.QueryRow("SELECT count(*) FROM admins WHERE user_id=?", id).Scan(&n) == nil && n > 0
 }
 
-// promoteFirstAccount makes the earliest account an administrator when there is none.
-func promoteFirstAccount(db interface {
-	Exec(string, ...any) (sql.Result, error)
-}) error {
-	_, err := db.Exec("INSERT INTO admins(user_id) SELECT id FROM accounts WHERE NOT EXISTS (SELECT 1 FROM admins) ORDER BY id LIMIT 1")
-	return err
-}
-
 // admin wraps handlers that need an administrator session.
 func (s server) admin(next func(http.ResponseWriter, *http.Request, account)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -186,7 +186,8 @@ func createAccount(tx *sql.Tx, email string, passwordHash []byte) (int64, error)
 		_, err = tx.Exec("INSERT INTO wallets(user_id,data) VALUES(?,?)", id, string(data))
 	}
 	if err == nil {
-		err = promoteFirstAccount(tx)
+		// The first account becomes the administrator.
+		_, err = tx.Exec("INSERT INTO admins(user_id) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM admins)", id)
 	}
 	return id, err
 }

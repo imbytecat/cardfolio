@@ -45,10 +45,7 @@ func openDB(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err == nil {
-		err = promoteFirstAccount(db)
-	}
-	if err != nil {
+	if err = migrate(db); err != nil {
 		db.Close()
 		return nil, err
 	}
