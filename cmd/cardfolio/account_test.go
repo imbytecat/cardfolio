@@ -69,3 +69,39 @@ func TestPasswordAndDeletion(t *testing.T) {
 	}
 	call(laptop, "/api/register", creds, 200) // the email can be registered again
 }
+
+func TestResetPassword(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "reset.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	srv := httptest.NewServer(server{db: db}.handler())
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	post := func(path, body string) int {
+		res, err := c.Post(srv.URL+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if post("/api/register", `{"email":"me@example.test","password":"forgotten"}`) != 200 {
+		t.Fatal("register")
+	}
+	if _, err = resetPassword(db, "nobody@example.test"); err == nil {
+		t.Fatal("unknown account reset")
+	}
+	temp, err := resetPassword(db, " ME@example.test ")
+	if err != nil || len(temp) < 8 {
+		t.Fatalf("reset: %q %v", temp, err)
+	}
+	if res, _ := c.Get(srv.URL + "/api/me/wallet"); res.StatusCode != 401 {
+		t.Fatal("old session survived the reset")
+	}
+	if post("/api/login", `{"email":"me@example.test","password":"forgotten"}`) != 401 || post("/api/login", `{"email":"me@example.test","password":"`+temp+`"}`) != 200 {
+		t.Fatal("temporary password does not replace the old one")
+	}
+}

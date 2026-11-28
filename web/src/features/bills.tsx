@@ -6,10 +6,10 @@ import { EmptyState, PageHeader, Panel, Section } from '@/components/page'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useUpdate, useWallet } from '@/lib/api'
-import { cycleSpend, missingStatement } from '@/lib/billing'
+import { billsFromPrompt, statementPrompts } from '@/lib/billing'
 import { formatShort, today } from '@/lib/dates'
 import { money } from '@/lib/money'
-import type { Bill, Card } from '@/lib/model'
+import { uid, type Bill, type Card } from '@/lib/model'
 import { BillBadge } from './tiles'
 
 export function BillRow({ bill, card, showCard = true }: { bill: Bill; card: Card; showCard?: boolean }) {
@@ -45,31 +45,47 @@ export function BillRow({ bill, card, showCard = true }: { bill: Bill; card: Car
   )
 }
 
-/** Cards whose latest statement has closed without a recorded bill. */
+/** Closed statements to record; one click books the recorded spending when the due date is known. */
 export function MissingStatements({ cards }: { cards: Card[] }) {
   const wallet = useWallet()
   const open = useEditor()
-  const missing = cards.flatMap((c) => {
-    const m = missingStatement(c, wallet.bills)
-    return m ? [{ card: c, ...m, spend: cycleSpend(c, wallet.expenses, m.statement, c.currencies[0]) }] : []
-  })
-  if (!missing.length) return null
+  const { update, pending } = useUpdate()
+  const ids = new Set(cards.map((c) => c.id))
+  const prompts = statementPrompts(wallet).filter((p) => ids.has(p.card.id))
+  if (!prompts.length) return null
   return (
     <Panel className="divide-y overflow-hidden border-dashed bg-muted/30 shadow-none">
-      {missing.map((m) => (
-        <div key={m.card.id} className="flex items-center gap-3 px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <CardChip card={m.card} className="text-sm" />
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {formatShort(m.statement)} 已出账{m.due && ` · ${formatShort(m.due)} 到期`}
-              {m.spend.count > 0 ? ` · 本期已记 ${m.spend.count} 笔，合计 ${money(m.spend.amount, m.card.currencies[0])}` : ' · 金额待录入'}
-            </p>
+      {prompts.map((p) => {
+        const quick = billsFromPrompt(p, uid)
+        return (
+          <div key={p.card.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <CardChip card={p.card} className="text-sm" />
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {formatShort(p.statement)} 已出账{p.due && ` · ${formatShort(p.due)} 到期`}
+                {p.spend.length
+                  ? ` · 本期已记 ${p.spend.reduce((n, s) => n + s.count, 0)} 笔，合计 ${p.spend.map((s) => money(s.amount, s.currency)).join(' + ')}`
+                  : ' · 金额待录入'}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="ghost" onClick={() => open({ kind: 'bill', cardId: p.card.id, statement: p.statement })}>
+                {quick.length ? '修改后记账' : '录入'}
+              </Button>
+              {quick.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => void update((w) => ({ ...w, bills: [...w.bills, ...quick] }), `已按合计记账：${quick.map((b) => money(b.amount, b.currency)).join(' + ')}`)}
+                >
+                  按合计记账
+                </Button>
+              )}
+            </div>
           </div>
-          <Button size="sm" variant="outline" onClick={() => open({ kind: 'bill', cardId: m.card.id, statement: m.statement })}>
-            录入
-          </Button>
-        </div>
-      ))}
+        )
+      })}
     </Panel>
   )
 }

@@ -1,12 +1,11 @@
-import { CalendarClock } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { CardFace } from '@/components/card-face'
 import { useEditor } from '@/components/editor-context'
-import { EmptyState, PageHeader, Panel, StatusBadge, ToneBadge } from '@/components/page'
+import { Panel, StatusBadge, ToneBadge } from '@/components/page'
 import { Button } from '@/components/ui/button'
 import { useWallet } from '@/lib/api'
 import { feeDates } from '@/lib/billing'
-import { daysUntil, formatShort, today } from '@/lib/dates'
+import { daysUntil, formatShort } from '@/lib/dates'
 import { money } from '@/lib/money'
 import { outcomeName, type Card } from '@/lib/model'
 import { needText, progress, statusOf } from '@/lib/perks'
@@ -78,39 +77,21 @@ function FeeRow({ card }: { card: Card }) {
   )
 }
 
-export function FeesPage() {
+/** Every card's annual fee, soonest first, with waiver progress and this year's outcome. */
+export function FeeSchedule() {
   const wallet = useWallet()
   const charged = wallet.cards.filter((c) => c.fee !== 0)
   const free = wallet.cards.filter((c) => c.fee === 0)
   const sorted = [...charged].sort((a, b) => (feeDates(a)?.next.date ?? '9999').localeCompare(feeDates(b)?.next.date ?? '9999'))
-  const year = today().slice(0, 4)
-  const totals = new Map<string, number>()
-  for (const c of charged) if (c.fee) totals.set(c.currencies[0], (totals.get(c.currencies[0]) ?? 0) + c.fee)
-  const waived = wallet.cards.flatMap((c) => c.feeLog).filter((r) => r.date.startsWith(year) && r.outcome !== 'paid').length
-
   return (
-    <>
-      <PageHeader
-        title="年费"
-        description={
-          wallet.cards.length
-            ? `标准年费合计 ${[...totals].map(([c, a]) => money(a, c, { trim: true })).join(' + ') || '—'} · ${year} 年已减免 ${waived} 次`
-            : '跟踪每张卡的年费日、减免条件和处理结果'
-        }
-      />
-      {!wallet.cards.length ? (
-        <EmptyState icon={CalendarClock} title="还没有卡片" description="添加卡片并填写年费日后，扣费前 45 天会出现在总览的待办里。" />
-      ) : (
-        <div className="space-y-8">
-          {sorted.length > 0 && <Panel className="divide-y overflow-hidden">{sorted.map((c) => <FeeRow key={c.id} card={c} />)}</Panel>}
-          {free.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="text-[15px] font-semibold">免年费 · {free.length}</h2>
-              <Panel className="divide-y overflow-hidden opacity-80">{free.map((c) => <FeeRow key={c.id} card={c} />)}</Panel>
-            </section>
-          )}
-        </div>
+    <div className="space-y-8">
+      {sorted.length > 0 && <Panel className="divide-y overflow-hidden">{sorted.map((c) => <FeeRow key={c.id} card={c} />)}</Panel>}
+      {free.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-[15px] font-semibold">免年费 · {free.length}</h2>
+          <Panel className="divide-y overflow-hidden opacity-80">{free.map((c) => <FeeRow key={c.id} card={c} />)}</Panel>
+        </section>
       )}
-    </>
+    </div>
   )
 }

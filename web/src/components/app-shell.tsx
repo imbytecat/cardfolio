@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
-  CalendarClock, ChevronsUpDown, Ellipsis, Gift, HandCoins, LayoutDashboard, LogOut, Monitor, Moon, Plus, ReceiptText, Settings,
+  ChevronsUpDown, Ellipsis, Gift, HandCoins, LayoutDashboard, LogOut, Monitor, Moon, Plus, ReceiptText, Settings,
   ShoppingBag, Sun, WalletCards, type LucideIcon,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
@@ -23,14 +23,13 @@ import { useAuth, useSharedWithMe, useWallet } from '@/lib/api'
 import { daysUntil } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 
-type NavItem = { to: '/' | '/cards' | '/perks' | '/expenses' | '/bills' | '/fees' | '/split'; title: string; icon: LucideIcon }
+type NavItem = { to: '/' | '/cards' | '/perks' | '/expenses' | '/bills' | '/split'; title: string; icon: LucideIcon }
 const pages: NavItem[] = [
   { to: '/', title: '总览', icon: LayoutDashboard },
   { to: '/cards', title: '卡片', icon: WalletCards },
   { to: '/perks', title: '权益', icon: Gift },
   { to: '/expenses', title: '消费', icon: ShoppingBag },
   { to: '/bills', title: '账单', icon: ReceiptText },
-  { to: '/fees', title: '年费', icon: CalendarClock },
 ]
 const splitPage: NavItem = { to: '/split', title: '分账', icon: HandCoins }
 /** The split page shows up when you turn the feature on, or when someone shares their ledger with you. */

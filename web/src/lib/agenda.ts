@@ -1,4 +1,4 @@
-import { feeDates, missingStatement } from './billing'
+import { feeDates, statementPrompts } from './billing'
 import { daysUntil, today, type ISODate } from './dates'
 import { money } from './money'
 import type { Card, Wallet } from './model'
@@ -33,14 +33,16 @@ export function agenda(w: Wallet, on: ISODate = today()): AgendaItem[] {
       target: { billId: b.id },
     })
   }
+  for (const p of statementPrompts(w, on)) {
+    if (daysUntil(p.statement, on) < -20) continue
+    items.push({
+      key: 'statement-' + p.card.id, kind: 'statement', date: p.statement, card: p.card,
+      title: '录入本期账单',
+      detail: p.spend.length ? `本期已记 ${p.spend.reduce((n, s) => n + s.count, 0)} 笔，合计 ${p.spend.map((s) => money(s.amount, s.currency)).join(' + ')}` : '账单日已过，金额待补',
+      tone: 'muted', target: { cardId: p.card.id },
+    })
+  }
   for (const c of w.cards) {
-    const missing = missingStatement(c, w.bills, on)
-    if (missing && daysUntil(missing.statement, on) >= -20) {
-      items.push({
-        key: 'statement-' + c.id, kind: 'statement', date: missing.statement, card: c,
-        title: '录入本期账单', detail: '账单日已过，金额待补', tone: 'muted', target: { cardId: c.id },
-      })
-    }
     const fee = feeDates(c, on)
     if (fee && c.fee !== 0 && !fee.next.record && daysUntil(fee.next.date, on) <= 45) {
       items.push({

@@ -1,4 +1,5 @@
 import { dayInMonth, daysUntil, formatShort, fromISO, shiftDays, today, type ISODate } from './dates'
+import { money } from './money'
 import type { Bill, Card, Expense, FeeRecord } from './model'
 
 /** The most recent statement date on or before `on`, or '' when the statement day is unknown. */
@@ -59,4 +60,44 @@ export function cycleSpend(card: Pick<Card, 'id' | 'statementDay'>, expenses: Ex
   const cycle = cycleOf(card, statement)
   const rows = cycle ? expenses.filter((e) => e.cardId === card.id && e.to === currency && e.date >= cycle.start && e.date <= cycle.end) : []
   return { cycle, count: rows.length, amount: rows.reduce((n, e) => n + e.settled, 0) }
+}
+
+export type StatementPrompt = {
+  card: Card
+  statement: ISODate
+  due: ISODate
+  /** Spending recorded in the cycle, per settlement currency that has any. */
+  spend: { currency: string; count: number; amount: number }[]
+}
+
+/**
+ * Closed statements worth recording now: only for cards whose bills you track,
+ * or where spending was recorded in the cycle, so untracked cards never nag.
+ */
+export function statementPrompts(w: { cards: Card[]; bills: Bill[]; expenses: Expense[] }, on: ISODate = today()): StatementPrompt[] {
+  return w.cards.flatMap((card) => {
+    const missing = missingStatement(card, w.bills, on)
+    if (!missing) return []
+    const spend = card.currencies
+      .map((currency) => ({ currency, ...cycleSpend(card, w.expenses, missing.statement, currency) }))
+      .filter((s) => s.count > 0)
+      .map(({ currency, count, amount }) => ({ currency, count, amount }))
+    const tracked = w.bills.some((b) => b.cardId === card.id)
+    return tracked || spend.length ? [{ card, ...missing, spend }] : []
+  })
+}
+
+/** Bills for a prompt, one per currency with recorded spending, when the due date is known. */
+export function billsFromPrompt(p: StatementPrompt, id: () => string): Bill[] {
+  if (!p.due) return []
+  return p.spend.map((s) => ({ id: id(), cardId: p.card.id, currency: s.currency, amount: s.amount, statement: p.statement, due: p.due, paid: false, paidOn: '' }))
+}
+
+/** One-line summary of standard fees and this year's waivers, for the cards page header. */
+export function feeSummary(cards: Card[]) {
+  const year = today().slice(0, 4)
+  const totals = new Map<string, number>()
+  for (const c of cards) if (c.fee) totals.set(c.currencies[0], (totals.get(c.currencies[0]) ?? 0) + c.fee)
+  const waived = cards.flatMap((c) => c.feeLog).filter((r) => r.date.startsWith(year) && r.outcome !== 'paid').length
+  return `标准年费合计 ${[...totals].map(([c, a]) => money(a, c, { trim: true })).join(' + ') || '—'} · ${year} 年已减免 ${waived} 次`
 }

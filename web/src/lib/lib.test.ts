@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { agenda } from './agenda'
-import { cycleOf, cycleSpend, dueAfter, feeDates, lastStatement, missingStatement } from './billing'
+import { billsFromPrompt, cycleOf, cycleSpend, dueAfter, feeDates, lastStatement, missingStatement, statementPrompts } from './billing'
 import { amountInput, convert, decimalRate, money, parseAmount, rateFor } from './money'
 import { blankCard, blankSpec, emptyWallet, normalize, perkFromSpec, type Card, type Expense, type Perk, type Wallet } from './model'
 import { cardYear, needText, periodAt, progress, ruleText, statusOf, suggestIcon, windowOf, yearValue } from './perks'
@@ -238,5 +238,27 @@ describe('statement cycles and card years', () => {
     const ride = perk({ count: 0, amount: 1000, logs: [{ id: 'c', date: '2026-06-01', count: 0, amount: 650, note: '', done: false }] })
     expect(cardYear(c, '2026-06-01')).toEqual({ start: '2025-12-20', end: '2026-12-19' })
     expect(yearValue(c, [lounge, ride], '2026-06-01').value).toBe(20650)
+  })
+})
+
+describe('statement prompts', () => {
+  test('only cards that track bills or had spending are prompted', () => {
+    const tracked = card({ id: 'tracked', statementDay: 5, dueDay: 25 })
+    const spending = card({ id: 'spending', statementDay: 5, dueDay: 0, currencies: ['CNY', 'USD'] })
+    const quiet = card({ id: 'quiet', statementDay: 5, dueDay: 25 })
+    const w = wallet({
+      cards: [tracked, spending, quiet],
+      bills: [{ id: 'old', cardId: 'tracked', currency: 'CNY', amount: 100, statement: '2026-10-05', due: '2026-10-25', paid: true, paidOn: '2026-10-20' }],
+      expenses: [
+        expense({ id: 'a', cardId: 'spending', date: '2026-10-20', settled: 1000 }),
+        expense({ id: 'b', cardId: 'spending', date: '2026-11-01', to: 'USD', from: 'USD', settled: 250, original: 250 }),
+      ],
+    })
+    const prompts = statementPrompts(w, '2026-11-10')
+    expect(prompts.map((p) => p.card.id)).toEqual(['tracked', 'spending'])
+    expect(prompts[1].spend).toEqual([{ currency: 'CNY', count: 1, amount: 1000 }, { currency: 'USD', count: 1, amount: 250 }])
+    expect(billsFromPrompt(prompts[1], () => 'x')).toEqual([]) // no due date, so no one-click bill
+    const withDue = statementPrompts({ ...w, cards: [{ ...spending, dueDay: 25 }] }, '2026-11-10')[0]
+    expect(billsFromPrompt(withDue, () => 'x').map((b) => [b.currency, b.amount, b.due])).toEqual([['CNY', 1000, '2026-11-25'], ['USD', 250, '2026-11-25']])
   })
 })

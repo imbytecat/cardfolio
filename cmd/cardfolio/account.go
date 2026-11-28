@@ -1,7 +1,12 @@
 package main
 
 import (
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -67,4 +72,25 @@ func (s server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setCookie(w, r, "", -1)
 	reply(w, 200, struct{}{})
+}
+
+// resetPassword gives an account a random temporary password and signs out its sessions.
+// There is no email delivery, so the server operator runs `cardfolio reset-password <email>`.
+func resetPassword(db *sql.DB, email string) (string, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	password := rand.Text()
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	var id int64
+	err = db.QueryRow("UPDATE accounts SET password=? WHERE email=? RETURNING id", hash, email).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("找不到账户 %s", email)
+	}
+	if err != nil {
+		return "", err
+	}
+	_, err = db.Exec("DELETE FROM sessions WHERE user_id=?", id)
+	return password, err
 }

@@ -24,6 +24,7 @@ const showcase = [
 
 export function LoginPage() {
   const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [forgot, setForgot] = useState(false)
   const { signIn } = useAuth()
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { email: '', password: '' } })
   const submit = form.handleSubmit((v) => signIn.mutate({ mode, ...v }))
@@ -61,6 +62,20 @@ export function LoginPage() {
                 <FieldError errors={[form.formState.errors.password]} />
               </Field>
             </FieldGroup>
+            {mode === 'login' && (
+              <div className="-mt-2 text-sm">
+                <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setForgot(!forgot)}>
+                  忘记密码？
+                </button>
+                {forgot && (
+                  <p className="mt-2 rounded-xl bg-muted/60 p-3 text-xs leading-relaxed text-muted-foreground">
+                    这个服务没有接入邮件。请让部署它的人在服务器上运行{' '}
+                    <code className="font-mono text-foreground">cardfolio reset-password 你的邮箱</code>
+                    ，用得到的临时密码登录后，再到“设置”里改成新密码。
+                  </p>
+                )}
+              </div>
+            )}
             {signIn.error && <p className="text-sm text-destructive">{signIn.error.message}</p>}
             <Button type="submit" size="lg" className="w-full" disabled={signIn.isPending}>
               {signIn.isPending && <Spinner />}

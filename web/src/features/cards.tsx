@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { ChevronDown, LayoutTemplate, Plus, Search, WalletCards } from 'lucide-react'
 import { CardFace } from '@/components/card-face'
 import { useEditor } from '@/components/editor-context'
@@ -7,13 +7,15 @@ import { EmptyState, PageHeader, ToneBadge } from '@/components/page'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useWallet } from '@/lib/api'
 import { formatShort } from '@/lib/dates'
 import { money } from '@/lib/money'
 import type { Card } from '@/lib/model'
 import { regionName } from '@/lib/regions'
-import { dueTone } from '@/lib/billing'
+import { dueTone, feeSummary } from '@/lib/billing'
+import { FeeSchedule } from './fees'
 
 function CardTile({ card }: { card: Card }) {
   const wallet = useWallet()
@@ -89,8 +91,12 @@ function AddCardButton() {
   )
 }
 
+const route = getRouteApi('/cards')
+
 export function CardsPage() {
   const wallet = useWallet()
+  const { view = 'cards' } = route.useSearch()
+  const navigate = route.useNavigate()
   const [region, setRegion] = useState('all')
   const [query, setQuery] = useState('')
   const regions = [...new Set(wallet.cards.map((c) => c.region))]
@@ -102,10 +108,22 @@ export function CardsPage() {
     <>
       <PageHeader
         title="卡片"
-        description={wallet.cards.length ? `${wallet.cards.length} 张卡，分布在 ${regions.length} 个地区` : '添加你的第一张信用卡'}
+        description={
+          !wallet.cards.length ? '添加你的第一张信用卡' : view === 'fees' ? feeSummary(wallet.cards) : `${wallet.cards.length} 张卡，分布在 ${regions.length} 个地区`
+        }
         actions={<AddCardButton />}
       />
-      {wallet.cards.length > 0 ? (
+      {wallet.cards.length > 0 && (
+        <Tabs value={view} onValueChange={(v) => void navigate({ search: v === 'fees' ? { view: 'fees' } : {} })} className="mb-6">
+          <TabsList>
+            <TabsTrigger value="cards">我的卡片</TabsTrigger>
+            <TabsTrigger value="fees">年费</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
+      {wallet.cards.length > 0 && view === 'fees' ? (
+        <FeeSchedule />
+      ) : wallet.cards.length > 0 ? (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {regions.length > 1 ? (

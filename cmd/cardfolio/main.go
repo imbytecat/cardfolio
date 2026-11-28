@@ -343,6 +343,14 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+	if args := flag.Args(); len(args) == 2 && args[0] == "reset-password" {
+		password, err := resetPassword(db, args[1])
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("已重置 %s 的密码，临时密码：%s\n请登录后在“设置”里修改。\n", strings.ToLower(strings.TrimSpace(args[1])), password)
+		return
+	}
 	addr := os.Getenv("CARDFOLIO_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
