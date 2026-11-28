@@ -1,0 +1,28 @@
+version: 2
+project_name: cardfolio
+before:
+  hooks:
+    - npm run build --prefix web
+builds:
+  - id: cardfolio
+    main: ./cmd/cardfolio
+    binary: cardfolio
+    tags: [embedded]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - web/public/OFFER-OPTIMIST-LICENSE.txt
+checksum:
+  name_template: checksums.txt
+release:
+  prerelease: auto

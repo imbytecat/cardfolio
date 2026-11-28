@@ -38,7 +38,7 @@ mise run build
 mise run start
 ```
 
-在项目根目录启动生产服务。Go 在同一端口提供 `web/dist` 和 `/api`。部署时持久化并备份 SQLite，使用 HTTPS 反向代理；在不同设备访问同一个域名即可登录自己的账户。注册和登录采用 `httprate` 限流，同一直接连接地址每分钟共用 30 次请求额度。使用反代时，该额度按代理地址计算。
+生产二进制内置 Web 前端，并在同一端口提供页面和 `/api`。部署时持久化并备份 SQLite，使用 HTTPS 反向代理；在不同设备访问同一个域名即可登录自己的账户。注册和登录采用 `httprate` 限流，同一直接连接地址每分钟共用 30 次请求额度。使用反代时，该额度按代理地址计算。
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
@@ -47,6 +47,12 @@ mise run start
 | CARDFOLIO_SECURE_COOKIE | 未设置 | 在 HTTPS 反向代理后设为 1 |
 
 数据库里的卡包内容可由服务器管理员读取。限制数据库目录及备份的访问权限。
+
+## 下载和发布
+
+从 [GitHub Releases](https://github.com/imbytecat/cardfolio/releases) 选择 Linux、macOS（darwin）或 Windows，以及 amd64 或 arm64 架构。对照同一版本的 `checksums.txt` 校验下载，解压后运行 `./cardfolio`（Windows 为 `cardfolio.exe`），打开 <http://localhost:8080>。数据库默认保存在启动目录下的 `data/`，也可以用 `CARDFOLIO_DB` 指定固定路径。
+
+推送到 main 或向 main 提交 PR 时，GitHub Actions 会运行测试和生产构建。维护者在待发布提交上推送 `v` 开头的版本标签后，Actions 会通过 GoReleaser 构建六个平台包并上传到 GitHub Release。本地可用 `mise exec -- goreleaser release --snapshot --clean` 验证相同配置。
 
 ## 验证
 

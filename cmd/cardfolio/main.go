@@ -1,12 +1,14 @@
 package main
 
 import (
+	"cardfolio/web"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -291,10 +293,20 @@ func (s server) handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		api.ServeHTTP(w, r)
 	})
-	mux.Handle("/", http.FileServer(http.Dir("web/dist")))
+	mux.Handle("/", http.FileServerFS(web.Assets()))
 	return http.NewCrossOriginProtection().Handler(mux)
 }
+
+var version = "dev"
+
 func main() {
+	showVersion := flag.Bool("version", false, "print the Cardfolio version")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println("Cardfolio", version)
+		return
+	}
+
 	path := os.Getenv("CARDFOLIO_DB")
 	if path == "" {
 		path = "data/cardfolio.db"

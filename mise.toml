@@ -1,6 +1,7 @@
 [tools]
 go = "1.27.3"
 node = "24.22.2"
+goreleaser = "2.20.3"
 
 [tasks.setup]
 description = "Install project dependencies"
@@ -20,7 +21,7 @@ run = "npm run dev --prefix web"
 
 [tasks.build]
 description = "Build the web client and server"
-run = ["npm run build --prefix web", "go build -o bin/cardfolio ./cmd/cardfolio"]
+run = ["npm run build --prefix web", "go build -tags embedded -o bin/cardfolio ./cmd/cardfolio"]
 
 [tasks.test]
 description = "Test the API and type-check the web client"
