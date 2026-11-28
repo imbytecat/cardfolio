@@ -1,11 +1,12 @@
 [tools]
 go = "1.27.3"
 node = "24.22.2"
+pnpm = "12.23.0"
 goreleaser = "2.20.3"
 
 [tasks.setup]
 description = "Install project dependencies"
-run = ["npm ci --prefix web", "go mod download"]
+run = ["pnpm --dir web install --frozen-lockfile", "go mod download"]
 
 [tasks.dev]
 description = "Run the Go API and Vite development server"
@@ -17,15 +18,15 @@ run = "go build -o bin/cardfolio ./cmd/cardfolio && exec ./bin/cardfolio"
 
 [tasks."dev:web"]
 hide = true
-run = "npm run dev --prefix web"
+run = "pnpm --dir web run dev"
 
 [tasks.build]
 description = "Build the web client and server"
-run = ["npm run build --prefix web", "go build -tags embedded -o bin/cardfolio ./cmd/cardfolio"]
+run = ["pnpm --dir web run build", "go build -tags embedded -o bin/cardfolio ./cmd/cardfolio"]
 
 [tasks.test]
 description = "Test the API and type-check the web client"
-run = ["go test ./...", "npm test --prefix web", "npm run check --prefix web", "npm run lint --prefix web"]
+run = ["go test ./...", "pnpm --dir web test", "pnpm --dir web run check", "pnpm --dir web run lint"]
 
 [tasks.start]
 description = "Serve the production build"

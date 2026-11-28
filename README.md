@@ -4,7 +4,7 @@
 
 ## 本地启动
 
-在项目根目录运行以下命令。首次使用本仓库的 mise 配置时，先运行 `mise trust`。
+Node、pnpm、Go 和 GoReleaser 由 mise 管理。前端按 `web/pnpm-lock.yaml` 安装依赖。请在项目根目录运行以下命令。首次使用本仓库的 mise 配置时，先运行 `mise trust`。
 
 ```sh
 mise install

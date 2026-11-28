@@ -2,7 +2,7 @@ version: 2
 project_name: cardfolio
 before:
   hooks:
-    - npm run build --prefix web
+    - pnpm --dir web run build
 builds:
   - id: cardfolio
     main: ./cmd/cardfolio
