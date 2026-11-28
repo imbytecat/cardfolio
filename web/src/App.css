@@ -89,54 +89,6 @@
   margin-top: auto;
   padding: 36px 15px 15px;
 }
-.sync-panel {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid #dce8df;
-  background: #f1f7f1;
-  border-radius: 11px;
-  padding: 17px;
-  margin-bottom: 19px;
-}
-.sync-panel:after {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-  right: -39px;
-  top: -51px;
-  width: 114px;
-  height: 109px;
-  border: 1px solid #d4e6d8;
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 8px #f1f7f1,
-    0 0 0 9px #dbe9de,
-    0 0 0 17px #f1f7f1,
-    0 0 0 18px #e1ede3;
-}
-.sync-cloud {
-  display: flex;
-  color: #36815c;
-  margin-bottom: 9px;
-}
-.sync-panel strong {
-  font-size: 13px;
-}
-.sync-panel p {
-  color: #687c6f;
-  font-size: 11.5px;
-  line-height: 1.7;
-  margin: 5px 0 12px;
-}
-.sync-panel button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #276c4b;
-  font-size: 12px;
-  font-weight: 650;
-  padding: 0;
-}
 .workspace {
   border-top: 1px solid var(--border);
   width: 100%;
@@ -1321,9 +1273,6 @@ h2 {
   .nav-item {
     font-size: 13px;
   }
-  .sync-panel {
-    padding: 12px;
-  }
   .lower-grid {
     grid-template-columns: 1fr;
   }
@@ -1527,9 +1476,6 @@ h2 {
   }
   .workspace {
     padding-top: 13px;
-  }
-  .sync-panel {
-    padding: 16px;
   }
 }
 @media (max-width: 520px) {
@@ -1846,17 +1792,6 @@ h2 {
 .expense-row {
   cursor: pointer;
 }
-.sample-label {
-  font-size: 10px;
-  letter-spacing: 0;
-  color: #657766;
-  border-radius: 4px;
-  background: #e8eee8;
-  font-weight: 500;
-  margin-left: 9px;
-  padding: 2px 5px;
-  vertical-align: middle;
-}
 .wallet-section .product-card {
   flex: 0 0 min(80vw, 325px);
 }
@@ -1998,4 +1933,43 @@ h2 {
 }
 .rule-tabs {
   flex-wrap: wrap;
+}
+.account-page {
+  min-height: 100dvh;
+  max-width: none;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: var(--canvas);
+}
+.account-card {
+  width: min(410px, 100%);
+  padding: 26px 4px 4px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  box-shadow: 0 5px 24px #1a38270b;
+}
+.account-brand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 0 23px 20px;
+}
+.account-brand h1 {
+  font-size: 24px;
+  letter-spacing: -1px;
+}
+.account-brand p,
+.account-loading {
+  color: var(--muted);
+  font-size: 13px;
+}
+.account-loading,
+.retry-account {
+  margin: 18px 23px;
+}
+
+.import-notice {
+  margin: 0 20px 10px;
 }

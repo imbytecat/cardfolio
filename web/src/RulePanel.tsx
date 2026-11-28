@@ -456,6 +456,45 @@ export function RulePanel({
   const progress = rule ? ruleProgress(rule, offset(0)) : null
   const library = tab === 'mine' ? wallet.templates : guide
   const owned = !!p && wallet.templates.some((t) => t.key === p.key)
+  const [importNotice, setImportNotice] = useState('')
+  async function importFile(file: File) {
+    setImportNotice('')
+    try {
+      if (file.size > 4 * 1024 * 1024) throw new Error('请选择 4 MB 以内的模板文件')
+      const list: unknown = JSON.parse(await file.text())
+      if (!Array.isArray(list) || !list.length || list.length > 300)
+        throw new Error('请选择有效的产品模板列表')
+      const ids = new Set(wallet.templates.map((t) => t.key)),
+        added: GuideCard[] = [],
+        aliases = new Map<string, string>()
+      for (const product of list) {
+        if (typeof product?.key !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(product.key))
+          throw new Error('无效的模板编号')
+        const key = product.key.startsWith('user-') ? product.key : 'user-' + product.key
+        aliases.set(product.key, key)
+        if (ids.has(key)) continue
+        ids.add(key)
+        added.push({ ...product, key })
+      }
+      const relink = wallet.cards.some(
+        (c) => c.product && aliases.has(c.product) && aliases.get(c.product) !== c.product,
+      )
+      if (added.length || relink)
+        await save(
+          {
+            ...wallet,
+            templates: [...wallet.templates, ...added],
+            cards: wallet.cards.map((c) =>
+              c.product && aliases.has(c.product) ? { ...c, product: aliases.get(c.product) } : c,
+            ),
+          },
+          version,
+        )
+      setImportNotice(added.length ? '已导入 ' + added.length + ' 份个人模板' : '模板已存在')
+    } catch (e) {
+      setImportNotice(e instanceof SyntaxError ? '文件不是有效的 JSON' : (e as Error).message)
+    }
+  }
   async function storeProduct(t: GuideCard) {
     const templates = wallet.templates.some((x) => x.key === t.key)
       ? wallet.templates.map((x) => (x.key === t.key ? t : x))
@@ -516,16 +555,36 @@ export function RulePanel({
           />
           <div className="guide-import">
             {tab === 'guide' ? (
-              <span>条款核对于 2026-11-28</span>
+              <span>通用示例，可复制后修改</span>
             ) : (
-              <button className="text-link" onClick={() => open('product')}>
-                新建个人模板
-              </button>
+              <div className="rule-links">
+                <button className="text-link" onClick={() => open('product')}>
+                  新建个人模板
+                </button>
+                <label className="upload-art">
+                  导入模板
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    aria-label="导入模板"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      e.target.value = ''
+                      if (f) void importFile(f)
+                    }}
+                  />
+                </label>
+              </div>
             )}
             <button className="text-link" disabled={!missing.length} onClick={() => open('import')}>
               {missing.length ? '批量建卡' : '已全部建卡'}
             </button>
           </div>
+          {tab === 'mine' && importNotice && (
+            <p className="hint import-notice" role="status">
+              {importNotice}
+            </p>
+          )}
           <div className="guide-grid">
             {library
               .filter((g) =>
@@ -638,7 +697,7 @@ export function RulePanel({
           {screen.kind === 'guide' && p && (
             <div className="guide-detail">
               <small>
-                {p.bank} · {owned ? '个人模板' : '核对日期 ' + p.checked}
+                {p.bank} · {owned ? '个人模板' : p.checked ? '核对日期 ' + p.checked : '通用示例'}
               </small>
               <p>{p.feeNote}</p>
               <button className="secondary" onClick={() => open('card', { product: p })}>

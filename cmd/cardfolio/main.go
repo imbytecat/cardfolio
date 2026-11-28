@@ -7,18 +7,20 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"net/mail"
 	"os"
-	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/go-chi/httprate"
 	"golang.org/x/crypto/bcrypt"
-	_ "modernc.org/sqlite"
 )
 
 type server struct {
@@ -30,26 +32,6 @@ type account struct {
 	Email   string
 	Version int64
 	Data    json.RawMessage
-}
-
-func openDB(path string) (*sql.DB, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`PRAGMA foreign_keys=ON;
-		CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL,password BLOB NOT NULL,data TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1);
-		CREATE TABLE IF NOT EXISTS sessions(token BLOB PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES accounts(id),expires INTEGER NOT NULL);
-		CREATE INDEX IF NOT EXISTS sessions_expires ON sessions(expires);`)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
 }
 
 func reply(w http.ResponseWriter, status int, value any) {
@@ -89,8 +71,7 @@ func sessionHash(r *http.Request) []byte {
 }
 func (s server) current(w http.ResponseWriter, r *http.Request) (account, bool) {
 	var a account
-	var raw string
-	err := s.db.QueryRow(`SELECT a.id,a.email,a.version,a.data FROM accounts a JOIN sessions s ON a.id=s.user_id WHERE s.token=? AND s.expires>?`, sessionHash(r), time.Now().Unix()).Scan(&a.ID, &a.Email, &a.Version, &raw)
+	err := s.db.QueryRow(`SELECT a.id,a.email FROM sessions s JOIN accounts a ON a.id=s.user_id WHERE s.token=? AND s.expires>?`, sessionHash(r), time.Now().Unix()).Scan(&a.ID, &a.Email)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 401, "请登录账户")
 		return a, false
@@ -99,20 +80,31 @@ func (s server) current(w http.ResponseWriter, r *http.Request) (account, bool) 
 		internal(w, err)
 		return a, false
 	}
-	a.Data = json.RawMessage(raw)
 	return a, true
 }
+
+type walletReader interface{ QueryRow(string, ...any) *sql.Row }
+
+func readWallet(reader walletReader, a *account) error {
+	var raw string
+	err := reader.QueryRow("SELECT version,data FROM wallets WHERE user_id=?", a.ID).Scan(&a.Version, &raw)
+	if err == nil {
+		a.Data = json.RawMessage(raw)
+	}
+	return err
+}
+func revision(user, version int64) string { return fmt.Sprintf(`"wallet-%d-%d"`, user, version) }
 func envelope(w http.ResponseWriter, a account) {
-	reply(w, 200, map[string]any{"email": a.Email, "version": a.Version, "data": a.Data})
+	tag := revision(a.ID, a.Version)
+	w.Header().Set("ETag", tag)
+	reply(w, 200, map[string]any{"email": a.Email, "version": a.Version, "revision": tag, "data": a.Data})
 }
 func (s server) setCookie(w http.ResponseWriter, r *http.Request, value string, age int) {
 	http.SetCookie(w, &http.Cookie{Name: "cardfolio_session", Value: value, Path: "/", MaxAge: age, HttpOnly: true, Secure: s.secure || r.TLS != nil, SameSite: http.SameSiteLaxMode})
 }
 func (s server) auth(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Email, Password string
-		Data            *Wallet
-	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	var input struct{ Email, Password string }
 	if !readBody(w, r, &input) {
 		return
 	}
@@ -122,22 +114,34 @@ func (s server) auth(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "请输入有效邮箱和 8 至 72 字节的密码")
 		return
 	}
-	var id int64
-	var raw string
-	var version int64
-	if r.URL.Path == "/api/register" {
-		if input.Data == nil || !input.Data.valid() {
-			fail(w, 400, "卡包数据无效")
+	a := account{Email: email}
+	registering := r.URL.Path == "/api/register"
+	var password []byte
+	if registering {
+		password, err = bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	} else {
+		err = s.db.QueryRow("SELECT id,password FROM accounts WHERE email=?", email).Scan(&a.ID, &password)
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, 401, "邮箱或密码错误")
 			return
 		}
-		hashed, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
-		if err != nil {
-			internal(w, err)
+		if err == nil && bcrypt.CompareHashAndPassword(password, []byte(input.Password)) != nil {
+			fail(w, 401, "邮箱或密码错误")
 			return
 		}
-		data, _ := json.Marshal(input.Data)
-		raw = string(data)
-		err = s.db.QueryRow("INSERT INTO accounts(email,password,data) VALUES(?,?,?) ON CONFLICT(email) DO NOTHING RETURNING id,version", email, hashed, raw).Scan(&id, &version)
+	}
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	defer tx.Rollback()
+	if registering {
+		err = tx.QueryRow("INSERT INTO accounts(email,password) VALUES(?,?) ON CONFLICT(email) DO NOTHING RETURNING id", email, password).Scan(&a.ID)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 409, "该邮箱已注册")
 			return
@@ -146,15 +150,13 @@ func (s server) auth(w http.ResponseWriter, r *http.Request) {
 			internal(w, err)
 			return
 		}
-	} else {
-		var hashed []byte
-		err = s.db.QueryRow("SELECT id,password,data,version FROM accounts WHERE email=?", email).Scan(&id, &hashed, &raw, &version)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		data, err := json.Marshal(Wallet{Cards: []Card{}, Bills: []Bill{}, Benefits: []Benefit{}})
+		if err != nil {
 			internal(w, err)
 			return
 		}
-		if err != nil || bcrypt.CompareHashAndPassword(hashed, []byte(input.Password)) != nil {
-			fail(w, 401, "邮箱或密码错误")
+		if _, err = tx.Exec("INSERT INTO wallets(user_id,data) VALUES(?,?)", a.ID, string(data)); err != nil {
+			internal(w, err)
 			return
 		}
 	}
@@ -163,33 +165,67 @@ func (s server) auth(w http.ResponseWriter, r *http.Request) {
 	token := hex.EncodeToString(key[:])
 	hash := sha256.Sum256([]byte(token))
 	const ttl = 30 * 24 * 60 * 60
-	if _, err = s.db.Exec("DELETE FROM sessions WHERE expires<=?", time.Now().Unix()); err != nil {
+	now := time.Now().Unix()
+	if _, err = tx.Exec("DELETE FROM sessions WHERE expires<=? OR token=?", now, sessionHash(r)); err != nil {
 		internal(w, err)
 		return
 	}
-	if _, err = s.db.Exec("INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)", hash[:], id, time.Now().Unix()+ttl); err != nil {
+	if _, err = tx.Exec("INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)", hash[:], a.ID, now+ttl); err != nil {
+		internal(w, err)
+		return
+	}
+	if err = readWallet(tx, &a); err != nil {
+		internal(w, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
 		internal(w, err)
 		return
 	}
 	s.setCookie(w, r, token, ttl)
-	envelope(w, account{id, email, version, json.RawMessage(raw)})
+	envelope(w, a)
 }
+
 func (s server) save(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.current(w, r)
 	if !ok {
 		return
 	}
-	var input struct {
-		Email   string
-		Version int64
-		Data    Wallet
-	}
-	if !readBody(w, r, &input) {
-		return
-	}
-	if input.Email != a.Email {
-		fail(w, 409, "账户已切换，请刷新后重试")
-		return
+	var input struct{ Data Wallet }
+	var expected int64
+	if r.URL.Path == "/api/me/wallet" {
+		tag := r.Header.Get("If-Match")
+		if tag == "" {
+			fail(w, 428, "请重新加载卡包版本")
+			return
+		}
+		prefix := fmt.Sprintf(`"wallet-%d-`, a.ID)
+		value, ok := strings.CutPrefix(tag, prefix)
+		value, closed := strings.CutSuffix(value, `"`)
+		version, err := strconv.ParseInt(value, 10, 64)
+		if !ok || !closed || err != nil || version < 1 {
+			fail(w, 409, "会话或卡包版本已变化，请刷新后重试")
+			return
+		}
+		expected = version
+		if !readBody(w, r, &input) {
+			return
+		}
+	} else {
+		var legacy struct {
+			Email   string
+			Version int64
+			Data    Wallet
+		}
+		if !readBody(w, r, &legacy) {
+			return
+		}
+		if legacy.Email != a.Email {
+			fail(w, 409, "账户已切换，请刷新后重试")
+			return
+		}
+		expected = legacy.Version
+		input.Data = legacy.Data
 	}
 	if !input.Data.valid() {
 		fail(w, 400, "请检查金额、日期和关联卡片")
@@ -197,7 +233,7 @@ func (s server) save(w http.ResponseWriter, r *http.Request) {
 	}
 	data, _ := json.Marshal(input.Data)
 	var version int64
-	err := s.db.QueryRow("UPDATE accounts SET data=?,version=version+1 WHERE id=? AND version=? RETURNING version", string(data), a.ID, input.Version).Scan(&version)
+	err := s.db.QueryRow("UPDATE wallets SET data=?,version=version+1 WHERE user_id=? AND version=? RETURNING version", string(data), a.ID, expected).Scan(&version)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 409, "其他设备已更新卡包，请刷新后重试")
 		return
@@ -206,19 +242,42 @@ func (s server) save(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	reply(w, 200, map[string]int64{"version": version})
+	tag := revision(a.ID, version)
+	w.Header().Set("ETag", tag)
+	reply(w, 200, map[string]any{"version": version, "revision": tag})
 }
 func (s server) handler() http.Handler {
 	api := http.NewServeMux()
-	api.HandleFunc("GET /api/fx", fx)
-	api.HandleFunc("POST /api/register", s.auth)
-	api.HandleFunc("POST /api/login", s.auth)
-	api.HandleFunc("GET /api/wallet", func(w http.ResponseWriter, r *http.Request) {
-		if a, ok := s.current(w, r); ok {
-			envelope(w, a)
+	api.HandleFunc("GET /api/fx", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.current(w, r); ok {
+			fx(w, r)
 		}
 	})
-	api.HandleFunc("PUT /api/wallet", s.save)
+	// Use the TCP peer: forwarded addresses are trustworthy only at a configured proxy.
+	auth := httprate.LimitBy(30, time.Minute, func(r *http.Request) (string, error) {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			host = r.RemoteAddr
+		}
+		return httprate.CanonicalizeIP(host), nil
+	}, httprate.WithLimitHandler(func(w http.ResponseWriter, r *http.Request) {
+		fail(w, 429, "登录或注册请求过于频繁，请稍后再试")
+	}))(http.HandlerFunc(s.auth))
+	api.Handle("POST /api/register", auth)
+	api.Handle("POST /api/login", auth)
+	walletHandler := func(w http.ResponseWriter, r *http.Request) {
+		if a, ok := s.current(w, r); ok {
+			if err := readWallet(s.db, &a); err != nil {
+				internal(w, err)
+				return
+			}
+			envelope(w, a)
+		}
+	}
+	for _, path := range []string{"/api/me/wallet", "/api/wallet"} {
+		api.HandleFunc("GET "+path, walletHandler)
+		api.HandleFunc("PUT "+path, s.save)
+	}
 	api.HandleFunc("POST /api/logout", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.db.Exec("DELETE FROM sessions WHERE token=?", sessionHash(r)); err != nil {
 			internal(w, err)

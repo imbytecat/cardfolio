@@ -15,8 +15,8 @@ func TestProductLibraryUsesPersonalTemplateSchema(t *testing.T) {
 	if err = json.Unmarshal(raw, &products); err != nil {
 		t.Fatal(err)
 	}
-	if len(products) < 8 {
-		t.Fatal("missing researched products")
+	if len(products) == 0 {
+		t.Fatal("missing example template")
 	}
 	for _, p := range products {
 		if !p.valid() {

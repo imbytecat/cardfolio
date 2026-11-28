@@ -10,7 +10,6 @@ import {
   ChevronDown,
   ChevronRight,
   CircleDollarSign,
-  Cloud,
   CreditCard,
   Ellipsis,
   Gift,
@@ -25,7 +24,6 @@ import {
   Search,
   ShieldCheck,
   Ticket,
-  UserRound,
   Utensils,
   Wallet,
   X,
@@ -36,21 +34,12 @@ import { ExpenseForm, HomeCurrency } from './ExpenseForm'
 import { convert, decimalRate, unitName } from './money'
 import { ruleProgress } from './rules'
 import { regionName } from './regions'
+import { guide } from './guide'
 import { CardEntry } from './CardEntry'
 import { RulePanel } from './RulePanel'
 import { CardFace } from './CardArt'
-import { AccountForm, BenefitForm, BillForm, CardFacts, CardForm, Dialog } from './Forms'
-import {
-  daysUntil,
-  money,
-  nextFee,
-  number,
-  offset,
-  shortDate,
-  symbol,
-  usedText,
-  isSampleCard,
-} from './model'
+import { AccountForm, LoginForm, BenefitForm, BillForm, CardFacts, CardForm, Dialog } from './Forms'
+import { daysUntil, money, nextFee, number, offset, shortDate, symbol, usedText } from './model'
 import type { Benefit, Bill, Card, Page, Wallet as WalletData } from './model'
 import { useWallet } from './store'
 import './App.css'
@@ -206,8 +195,36 @@ function Stat({
   )
 }
 function App() {
-  const store = useWallet(),
-    { wallet } = store
+  const store = useWallet()
+  if (store.ready && store.email) return <Workspace key={store.email} store={store} />
+  return (
+    <main className="account-page">
+      <section className="account-card">
+        <div className="account-brand">
+          <Mark />
+          <div>
+            <h1>Cardfolio 卡簿</h1>
+            <p>个人信用卡工作台</p>
+          </div>
+        </div>
+        {store.ready ? (
+          <LoginForm auth={store.auth} />
+        ) : (
+          <p role="status" className="account-loading">
+            {store.error || '正在连接账户…'}
+          </p>
+        )}
+        {store.error && (
+          <button className="secondary retry-account" onClick={store.retry}>
+            重新连接
+          </button>
+        )}
+      </section>
+    </main>
+  )
+}
+function Workspace({ store }: { store: ReturnType<typeof useWallet> }) {
+  const { wallet } = store
   const [ruleFocus, setRuleFocus] = useState('')
   const [productFocus, setProductFocus] = useState('')
   const [page, setPage] = useState<Page>(currentPage),
@@ -250,7 +267,7 @@ function App() {
   async function save(data: WalletData) {
     await store.save(data, view?.version ?? store.version)
     setView(null)
-    flash(store.email ? '已保存到云端' : '已保存到本机')
+    flash('已保存到我的账户')
   }
   function create(kind: 'bill' | 'benefit' | 'expense') {
     if (!wallet.cards.length) {
@@ -370,26 +387,13 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sync-panel">
-            <span className="sync-cloud">
-              <Cloud size={21} />
-            </span>
-            <strong>{store.email ? '云同步已连接' : '跨设备同步'}</strong>
-            <p>{store.email ? '你的卡包已连接到个人账户。' : '在手机和电脑上查看同一个卡包。'}</p>
-            <button onClick={() => open('account')}>
-              {store.email ? '管理账户' : '登录账户'}
-              <ArrowUpRight size={14} />
-            </button>
-          </div>
           <button className="workspace" onClick={() => open('account')}>
             <span className="workspace-icon">
               <Wallet size={18} />
             </span>
             <span>
               <strong>个人工作区</strong>
-              <small>
-                {store.email || (wallet.cards.some(isSampleCard) ? '本地卡包 · 含示例数据' : '本地模式')}
-              </small>
+              <small>{store.email}</small>
             </span>
             <ChevronDown size={14} />
           </button>
@@ -422,19 +426,14 @@ function App() {
               {upcoming.length > 0 && <i />}
             </button>
             <button className="avatar" aria-label="账户与同步" onClick={() => open('account')}>
-              {store.email ? store.email[0].toUpperCase() : <UserRound size={17} />}
+              {store.email[0].toUpperCase()}
             </button>
           </div>
         </header>
         <main>
           <div className="page-heading">
             <div>
-              <h1>
-                {selected.title}
-                {page === 'overview' && !store.email && wallet.cards.some(isSampleCard) && (
-                  <span className="sample-label">含示例数据</span>
-                )}
-              </h1>
+              <h1>{selected.title}</h1>
               <p>{intro[page]}</p>
             </div>
             <button
@@ -785,21 +784,7 @@ function App() {
           {view.kind === 'benefit' && wallet.cards.length > 0 && (
             <BenefitForm benefit={benefit} initial={view.cardId} wallet={wallet} save={save} />
           )}
-          {view.kind === 'account' && (
-            <AccountForm
-              email={store.email}
-              auth={async (...args) => {
-                await store.auth(...args)
-                setView(null)
-                flash('已连接云端账户')
-              }}
-              logout={async () => {
-                await store.logout()
-                setView(null)
-                flash('已退出，当前显示本地卡包')
-              }}
-            />
-          )}
+          {view.kind === 'account' && <AccountForm email={store.email} logout={store.logout} />}
           {view.kind === 'detail' && card && (
             <div className="detail-body">
               <div className="detail-title">
@@ -824,7 +809,7 @@ function App() {
                   {card.feeNote}
                 </p>
               )}
-              {card.product && (
+              {card.product && [...guide, ...wallet.templates].some((t) => t.key === card.product) && (
                 <button
                   className="text-link"
                   onClick={() => {

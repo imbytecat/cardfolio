@@ -594,33 +594,17 @@ export function BenefitForm({
     </form>
   )
 }
-export function AccountForm({
-  email,
+export function LoginForm({
   auth,
-  logout,
 }: {
-  email: string
-  auth: (m: 'login' | 'register', e: string, p: string, c: boolean) => Promise<void>
-  logout: () => Promise<void>
+  auth: (m: 'login' | 'register', email: string, password: string) => Promise<void>
 }) {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const { act, busy, error } = useAction()
-  if (email)
-    return (
-      <div className="account-info">
-        <Cloud />
-        <h3>{email}</h3>
-        <p>卡包已保存到服务器。在其他设备登录此账户即可同步。</p>
-        <ErrorLine error={error} />
-        <button className="secondary" disabled={busy} onClick={() => act(logout)}>
-          退出登录
-        </button>
-      </div>
-    )
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    void act(() => auth(mode, get(f, 'email'), String(f.get('password')), f.has('carry')))
+    void act(() => auth(mode, get(f, 'email'), String(f.get('password'))))
   }
   return (
     <form onSubmit={submit}>
@@ -645,12 +629,6 @@ export function AccountForm({
             placeholder="至少 8 个字符"
           />
         </Field>
-        {mode === 'register' && (
-          <label className="check-label full">
-            <input type="checkbox" name="carry" />
-            将当前本地卡包复制到新账户
-          </label>
-        )}
       </div>
       <ErrorLine error={error} />
       <div className="form-footer">
@@ -663,6 +641,20 @@ export function AccountForm({
         </button>
       </div>
     </form>
+  )
+}
+export function AccountForm({ email, logout }: { email: string; logout: () => Promise<void> }) {
+  const { act, busy, error } = useAction()
+  return (
+    <div className="account-info">
+      <Cloud />
+      <h3>{email}</h3>
+      <p>卡包已保存到服务器。在其他设备登录此账户即可同步。</p>
+      <ErrorLine error={error} />
+      <button className="secondary" disabled={busy} onClick={() => act(logout)}>
+        退出登录
+      </button>
+    </div>
   )
 }
 export function CardFacts({ card }: { card: Card }) {

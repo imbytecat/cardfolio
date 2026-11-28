@@ -119,99 +119,6 @@ export function billDates(card: Card, close?: string) {
 }
 export const benefitValue = (n: number, kind: Benefit['kind']) =>
   kind === 'count' ? String(n) : money(n, kind).replace(/\.0+$/, '')
-export function demo(): Wallet {
-  const dates = [offset(3), offset(8), offset(15)]
-  const cards: Card[] = [
-    {
-      id: 'cmb',
-      name: '经典白金信用卡',
-      bank: '招商银行',
-      last4: '8826',
-      region: 'CN',
-      currency: 'CNY',
-      network: 'UnionPay',
-      color: 'forest',
-      closeDay: 10,
-      dueDay: Number(dates[0].slice(-2)),
-      fee: 360000,
-      feeDate: offset(82),
-      feeNote: '示例：可用积分抵扣年费',
-    },
-    {
-      id: 'chase',
-      name: 'Sapphire Preferred',
-      bank: 'Chase',
-      last4: '4092',
-      region: 'US',
-      currency: 'USD',
-      network: 'Visa',
-      color: 'ocean',
-      closeDay: 14,
-      dueDay: Number(dates[1].slice(-2)),
-      fee: 9500,
-      feeDate: offset(114),
-      feeNote: '',
-    },
-    {
-      id: 'amex',
-      name: 'Gold Card',
-      bank: 'American Express',
-      last4: '1008',
-      region: 'US',
-      currency: 'USD',
-      network: 'Amex',
-      color: 'clay',
-      closeDay: 18,
-      dueDay: Number(dates[2].slice(-2)),
-      fee: 32500,
-      feeDate: offset(170),
-      feeNote: '',
-    },
-  ]
-  return {
-    ...empty(),
-    cards,
-    bills: cards.map((c, i) => ({
-      id: 'bill-' + i,
-      cardId: c.id,
-      currency: c.currency,
-      amount: [862450, 98425, 30000][i],
-      close: offset([-17, -15, -10][i]),
-      due: dates[i],
-      paid: false,
-    })),
-    benefits: [
-      {
-        id: 'lounge',
-        cardId: 'cmb',
-        name: '机场贵宾厅',
-        kind: 'count',
-        total: 6,
-        used: 2,
-        ends: offset(92),
-      },
-      {
-        id: 'dining',
-        cardId: 'amex',
-        name: '餐饮报销',
-        kind: 'USD',
-        total: 12000,
-        used: 7000,
-        ends: offset(33),
-      },
-      {
-        id: 'hotel',
-        cardId: 'chase',
-        name: '酒店住宿抵扣',
-        kind: 'USD',
-        total: 5000,
-        used: 0,
-        ends: offset(114),
-      },
-    ],
-  }
-}
-
 export function usedText(b: Benefit) {
   return (
     benefitValue(b.used, b.kind) +
@@ -219,7 +126,4 @@ export function usedText(b: Benefit) {
     benefitValue(b.total, b.kind) +
     (b.kind === 'count' ? ' 次' : '')
   )
-}
-export function isSampleCard(c: Card) {
-  return ['cmb', 'chase', 'amex'].includes(c.id)
 }

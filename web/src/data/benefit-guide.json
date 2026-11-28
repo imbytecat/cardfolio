@@ -1,0 +1,34 @@
+[
+  {
+    "key": "sample-annual-fee",
+    "bank": "示例银行",
+    "name": "年费刷免示例卡",
+    "alias": "规则模板示例",
+    "region": "CN",
+    "network": "Other",
+    "units": [
+      "CNY"
+    ],
+    "fee": null,
+    "feeNote": "使用前请填写实际年费和银行条款。",
+    "checked": "",
+    "sources": [],
+    "items": [
+      {
+        "name": "年度消费笔数",
+        "terms": "示例条件为用卡年度内消费满 6 笔。请按发卡行条款调整周期、门槛和合资格交易。",
+        "category": "年费减免",
+        "currency": "CNY",
+        "unit": "笔",
+        "count": 6,
+        "amount": 0,
+        "cycle": "year",
+        "logic": "any",
+        "start": "",
+        "end": "",
+        "source": "",
+        "evidence": "示例规则"
+      }
+    ]
+  }
+]

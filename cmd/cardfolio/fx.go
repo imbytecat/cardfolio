@@ -97,6 +97,6 @@ func fx(w http.ResponseWriter, r *http.Request) {
 			out[quote.Quote] = quote
 		}
 	}
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
 	reply(w, 200, out)
 }

@@ -2,3 +2,10 @@
 /bin/
 /web/node_modules/
 /web/dist/
+
+.env
+.env.*
+*.sqlite
+*.sqlite3
+*.db
+*.db-*

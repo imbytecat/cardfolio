@@ -53,7 +53,7 @@ func TestWalletSync(t *testing.T) {
 	const bill = `{"id":"b","cardId":"one","currency":"CNY","amount":12345,"close":"2024-02-29","due":"2024-03-01","paid":false}`
 	data := `{"cards":[` + card + `],"bills":[` + bill + `],"benefits":[]}`
 	call(phone, "GET", "wallet", "", 401)
-	call(phone, "POST", "register", "{"+creds+`,"data":`+empty+"}", 200)
+	call(phone, "POST", "register", "{"+creds+"}", 200)
 	call(desktop, "POST", "login", "{"+creds+"}", 200)
 	request := `{"email":"owner@example.com","version":1,"data":` + data + "}"
 	call(phone, "PUT", "wallet", request, 200)
@@ -66,7 +66,7 @@ func TestWalletSync(t *testing.T) {
 	if err := json.Unmarshal(response["data"], &got); err != nil || len(got.Bills) != 1 || got.Bills[0].Amount != 12345 {
 		t.Fatal("missing synced bill")
 	}
-	call(other, "POST", "register", `{"email":"other@example.com","password":"test-password","data":`+empty+"}", 200)
+	call(other, "POST", "register", `{"email":"other@example.com","password":"test-password"}`, 200)
 	if res := call(other, "GET", "wallet", "", 200); string(res["data"]) != empty {
 		t.Fatal("account isolation failed")
 	}
@@ -81,7 +81,7 @@ func TestWalletSync(t *testing.T) {
 	}
 	defer second.Close()
 	var stored string
-	if err = second.QueryRow("SELECT data FROM accounts WHERE email='owner@example.com'").Scan(&stored); err != nil || !strings.Contains(stored, "12345") {
+	if err = second.QueryRow("SELECT w.data FROM wallets w JOIN accounts a ON w.user_id=a.id WHERE a.email='owner@example.com'").Scan(&stored); err != nil || !strings.Contains(stored, "12345") {
 		t.Fatal("wallet not persisted")
 	}
 }

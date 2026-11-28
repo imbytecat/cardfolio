@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { demo, empty } from './model'
+import { empty } from './model'
 import type { Wallet } from './model'
 
-const guestKey = 'cardfolio.local.v1'
-type Account = { email: string; version: number; data: Wallet }
+type Account = { email: string; revision: string; data: Wallet }
 class APIError extends Error {
   status: number
   constructor(status: number, text: string) {
@@ -11,11 +10,15 @@ class APIError extends Error {
     this.status = status
   }
 }
-async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+async function request<T>(url: string, method = 'GET', body?: unknown, revision?: string): Promise<T> {
   const res = await fetch('/api/' + url, {
     method,
     credentials: 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    cache: 'no-store',
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(revision ? { 'If-Match': revision } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
   })
   if (!res.ok) {
@@ -24,127 +27,133 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
   }
   return res.json()
 }
-function localAccount(): Account {
-  const raw = localStorage.getItem(guestKey)
-  const data: Wallet = raw ? { ...empty(), ...JSON.parse(raw) } : demo()
-  if (!raw) localStorage.setItem(guestKey, JSON.stringify(data))
-  return { data, email: '', version: 0 }
+function normalize(account: Account): Account {
+  return { ...account, data: { ...empty(), ...account.data } }
 }
-function revision(a: Account) {
-  return a.email ? a.email + ':' + a.version : JSON.stringify(a.data)
-}
-async function loadAccount(): Promise<Account> {
-  try {
-    const a = await request<Account>('wallet')
-    return { ...a, data: { ...empty(), ...a.data } }
-  } catch (e) {
-    if (e instanceof APIError && e.status === 401) return localAccount()
-    throw e
-  }
-}
-export function useWallet() {
-  const [account, setAccount] = useState<Account>(localAccount)
-  const [error, setError] = useState('')
-  const [ready, setReady] = useState(false)
-  const [reload, setReload] = useState(0)
-  const generation = useRef(0)
-  const busy = useRef(false)
 
+export function useWallet() {
+  const [account, setAccount] = useState<Account | null>(null),
+    [ready, setReady] = useState(false),
+    [error, setError] = useState('')
+  const [reload, setReload] = useState(0)
+  const generation = useRef(0),
+    busy = useRef(false),
+    pendingRefresh = useRef(false)
+  const channel = useRef<BroadcastChannel | null>(null)
   useEffect(() => {
     let active = true
     async function refresh() {
-      if (busy.current) return
+      if (busy.current) {
+        pendingRefresh.current = true
+        return
+      }
       const ticket = ++generation.current
       try {
-        const next = await loadAccount()
+        const result = await request<Account>('me/wallet')
         if (active && ticket === generation.current) {
-          setAccount(next)
+          setAccount(normalize(result))
           setReady(true)
           setError('')
         }
-      } catch {
-        if (active && ticket === generation.current) setError('无法连接云端，请检查连接后刷新。')
+      } catch (e) {
+        if (!active || ticket !== generation.current) return
+        if (e instanceof APIError && e.status === 401) {
+          setAccount(null)
+          setReady(true)
+          setError('')
+        } else setError('无法连接服务器，请检查连接后重试。')
       }
     }
-    void refresh()
+    const events =
+      typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('cardfolio-session') : null
+    channel.current = events
+    if (events)
+      events.onmessage = () => {
+        generation.current++
+        setAccount(null)
+        setReady(false)
+        void refresh()
+      }
     const visible = () => {
       if (!document.hidden) void refresh()
     }
+    void refresh()
     const timer = window.setInterval(visible, 30000)
-    window.addEventListener('focus', refresh)
+    window.addEventListener('focus', visible)
+    window.addEventListener('pageshow', visible)
     document.addEventListener('visibilitychange', visible)
-    window.addEventListener('storage', refresh)
     return () => {
       active = false
-      window.removeEventListener('focus', refresh)
-      document.removeEventListener('visibilitychange', visible)
-      window.removeEventListener('storage', refresh)
       clearInterval(timer)
+      events?.close()
+      channel.current = null
+      window.removeEventListener('focus', visible)
+      window.removeEventListener('pageshow', visible)
+      document.removeEventListener('visibilitychange', visible)
     }
   }, [reload])
-  async function exclusive<T>(action: () => Promise<T>) {
-    if (busy.current) throw new Error('正在保存，请稍候')
+  async function exclusive(action: (ticket: number) => Promise<void>) {
+    if (busy.current) throw new Error('正在处理，请稍候')
     busy.current = true
-    generation.current++
     try {
-      return await action()
+      await action(++generation.current)
     } finally {
       busy.current = false
+      if (pendingRefresh.current) {
+        pendingRefresh.current = false
+        setReload((v) => v + 1)
+      }
     }
   }
-  async function save(data: Wallet, expected: string) {
-    await exclusive(async () => {
-      if (!ready) throw new Error('正在连接账户，请稍后重试')
-      if (revision(account) !== expected) throw new Error('卡包已更新，请关闭窗口后重试')
-      if (account.email) {
-        try {
-          const res = await request<{ version: number }>('wallet', 'PUT', {
-            email: account.email,
-            version: account.version,
-            data,
-          })
-          setAccount({ ...account, data, version: res.version })
-        } catch (e) {
-          if (e instanceof APIError && [401, 409].includes(e.status)) setReload((v) => v + 1)
-          throw e
-        }
-      } else {
-        if (revision(localAccount()) !== expected) {
-          setReload((v) => v + 1)
-          throw new Error('另一窗口已更新卡包，请关闭窗口后重试')
-        }
-        localStorage.setItem(guestKey, JSON.stringify(data))
-        setAccount({ ...account, data })
-      }
-    })
+  function retry() {
+    setReload((v) => v + 1)
   }
-  async function auth(mode: 'login' | 'register', email: string, password: string, carry: boolean) {
-    await exclusive(async () => {
-      const a = await request<Account>(mode, 'POST', {
-        email,
-        password,
-        ...(mode === 'register' ? { data: carry ? account.data : empty() } : {}),
-      })
-      setAccount({ ...a, data: { ...empty(), ...a.data } })
-      setReady(true)
-      setError('')
+  async function auth(mode: 'login' | 'register', email: string, password: string) {
+    await exclusive(async (ticket) => {
+      const a = await request<Account>(mode, 'POST', { email, password })
+      if (ticket === generation.current) {
+        setAccount(normalize(a))
+        setReady(true)
+        setError('')
+      }
+      channel.current?.postMessage('changed')
     })
   }
   async function logout() {
     await exclusive(async () => {
       await request('logout', 'POST')
-      setAccount(localAccount())
+      setAccount(null)
+      setReady(true)
+      setError('')
+      channel.current?.postMessage('changed')
+    })
+  }
+  async function save(data: Wallet, expected: string) {
+    await exclusive(async (ticket) => {
+      if (!account || !ready || account.revision !== expected)
+        throw new Error('卡包或账户已变化，请刷新后重试')
+      try {
+        const r = await request<{ revision: string }>('me/wallet', 'PUT', { data }, expected)
+        if (ticket === generation.current) setAccount({ ...account, revision: r.revision, data })
+      } catch (e) {
+        if (e instanceof APIError && (e.status === 401 || e.status === 409)) {
+          if (e.status === 401) setAccount(null)
+          pendingRefresh.current = true
+        }
+        throw e
+      }
     })
   }
   return {
-    wallet: account.data,
-    email: account.email,
+    wallet: account?.data ?? empty(),
+    email: account?.email ?? '',
+    version: account?.revision ?? '',
     ready,
     error,
     setError,
-    version: revision(account),
-    save,
+    retry,
     auth,
     logout,
+    save,
   }
 }
